@@ -1,0 +1,43 @@
+{
+    "id": "community-insights",
+    "version": "1.0.0",
+    "name": "Community Insights",
+    "description": "Statistics of the community for administrators: users online every few minutes, daily, weekly and monthly active users, who writes (authors, concentration, spaces alive, cohorts), users, spaces, content of every type and files by type, now and over time. The history is recorded every day in tables of the module and, on installation, rebuilt from the creation dates already in HumHub. Signals read the trends as traffic lights. Charts, tables, CSV and Excel export, console commands. Only aggregated figures are shown: nobody is listed by name.",
+    "humhub": {
+        "minVersion": "1.19"
+    },
+    "keywords": [
+        "statistics",
+        "analytics",
+        "insights",
+        "dashboard",
+        "monitoring",
+        "online users",
+        "active users",
+        "engagement",
+        "cohorts",
+        "growth",
+        "charts",
+        "export",
+        "csv",
+        "excel"
+    ],
+    "screenshots": [
+        "resources/screenshots/overview.png",
+        "resources/screenshots/engagement.png",
+        "resources/screenshots/users.png",
+        "resources/screenshots/online.png",
+        "resources/screenshots/content.png",
+        "resources/screenshots/files.png",
+        "resources/screenshots/settings.png"
+    ],
+    "homepage": "https://github.com/Freyrr/humhub-modules-community-insights",
+    "authors": [
+        {
+            "name": "Tommaso Ferrara",
+            "homepage": "https://github.com/Freyrr",
+            "role": "Developer"
+        }
+    ],
+    "licence": "AGPL-3.0-or-later"
+}

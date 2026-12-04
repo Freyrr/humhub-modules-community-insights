@@ -1,0 +1,61 @@
+# Community Insights for HumHub
+
+A module for [HumHub](https://www.humhub.com) (1.19 or later) that gives the
+administrators of a community its statistics, now and over time: users
+online, active users, users, spaces, content and files, with charts and
+CSV/Excel export.
+
+HumHub shows the platform as it is now and keeps no history. This module
+records the figures every day, and on installation rebuilds the past from
+the creation dates already in HumHub, so the charts start from the first
+day of the platform.
+
+![Overview](resources/screenshots/overview.png)
+
+## Main features
+
+- **Users online** every 5 to 60 minutes: signed-in users, users active in
+  the last minutes and guests; last 24 hours, daily peak and average, and
+  the average by weekday and hour.
+- **Daily, weekly and monthly active users** and the *stickiness*, without
+  counting anybody twice.
+- **Engagement**: who writes, not only who reads. Authors, concentration of
+  the contributions, spaces alive, members back after an absence, cohorts
+  by month of registration, when the community writes.
+- **Signals** on the Overview: red, yellow and green readings of the last
+  90 days, each with what to look at.
+- **Users, spaces, content and files** over time: totals and new ones, users
+  by status, spaces by status and visibility, content of every type (also
+  of modules installed later), comments and likes, files and storage by
+  type.
+- **History from the first day**, rebuilt on installation; rebuilt values
+  are marked as such.
+- **Periods** of 30 and 90 days, 12 months, since the start.
+- **Export** of a tab to CSV or Excel, or of every tab to one Excel
+  workbook with a guide; console commands for scheduled reports.
+- **Privacy**: only aggregated figures are shown and exported, nobody is
+  listed by name.
+- **Nothing to install** beyond the module: it uses the cron jobs, the queue
+  and the database of HumHub, and draws its own accessible charts (keyboard,
+  data tables, light and dark theme).
+- English, Italian, German, French, Spanish, Portuguese and Chinese
+  (simplified).
+
+## Installation
+
+Copy the module to `protected/modules/community-insights`, enable it in
+*Administration → Modules* and make sure the cron job of HumHub runs every
+minute. The figures are in *Administration → Community Insights*. Details
+in [docs/INSTALLATION.md](docs/INSTALLATION.md).
+
+## Documentation
+
+- [docs/README.md](docs/README.md): why the module and its features
+- [docs/MANUAL.md](docs/MANUAL.md): tabs, charts, export, settings, console
+- [docs/METRICS.md](docs/METRICS.md): the definition of every figure
+- [docs/DESIGN.md](docs/DESIGN.md): how the figures are recorded, and why
+- [docs/CHANGELOG.md](docs/CHANGELOG.md)
+
+## Licence
+
+AGPL-3.0-or-later, see [LICENSE](LICENSE).

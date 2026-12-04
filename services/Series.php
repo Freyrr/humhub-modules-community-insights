@@ -1,0 +1,331 @@
+<?php
+
+/**
+ * @license AGPL-3.0-or-later
+ */
+
+namespace humhub\modules\communityInsights\services;
+
+use humhub\modules\communityInsights\models\DailyValue;
+use Yii;
+use yii\db\Query;
+
+/**
+ * Reads the daily values of a period and sums them up per day, week or
+ * month, following the aggregation of each metric (Metrics::aggregation()).
+ *
+ * Totals are carried forward: the value of a period is the last value
+ * stored on or before its last day. On a day with measured values the
+ * dimensions without a value count as 0 (a content type whose last post was
+ * deleted); rebuilt days only change the dimensions they have.
+ */
+class Series
+{
+    public const RANGE_30D = '30d';
+    public const RANGE_90D = '90d';
+    public const RANGE_1Y = '1y';
+    public const RANGE_ALL = 'all';
+    public const RANGES = [self::RANGE_30D, self::RANGE_90D, self::RANGE_1Y, self::RANGE_ALL];
+
+    public const STEP_DAY = 'day';
+    public const STEP_WEEK = 'week';
+    public const STEP_MONTH = 'month';
+
+    public readonly string $range;
+    public readonly string $step;
+    public readonly string $from;
+    public readonly string $to;
+    /** Last day whose flows and activity are complete (yesterday). */
+    public readonly string $lastComplete;
+
+    /** @var array<int, array{start: string, end: string}> */
+    private array $buckets;
+
+    /** @var array<string, array> values already read, by metric and dimensions */
+    private array $cache = [];
+
+    public function __construct(string $range = self::RANGE_30D, ?int $now = null)
+    {
+        $now ??= time();
+        $this->range = in_array($range, self::RANGES, true) ? $range : self::RANGE_30D;
+        $this->to = date('Y-m-d', $now);
+        $this->lastComplete = date('Y-m-d', strtotime($this->to . ' -1 day'));
+        $this->from = match ($this->range) {
+            self::RANGE_90D => date('Y-m-d', strtotime($this->to . ' -89 days')),
+            self::RANGE_1Y => date('Y-m-d', strtotime($this->to . ' -364 days')),
+            self::RANGE_ALL => $this->firstDay(),
+            default => date('Y-m-d', strtotime($this->to . ' -29 days')),
+        };
+        $this->step = match ($this->range) {
+            self::RANGE_1Y => self::STEP_WEEK,
+            self::RANGE_ALL => self::STEP_MONTH,
+            default => self::STEP_DAY,
+        };
+        $this->buckets = $this->makeBuckets();
+    }
+
+    public static function rangeLabels(): array
+    {
+        return [
+            self::RANGE_30D => Yii::t('CommunityInsightsModule.base', 'Last 30 days'),
+            self::RANGE_90D => Yii::t('CommunityInsightsModule.base', 'Last 90 days'),
+            self::RANGE_1Y => Yii::t('CommunityInsightsModule.base', 'Last 12 months'),
+            self::RANGE_ALL => Yii::t('CommunityInsightsModule.base', 'Since the start'),
+        ];
+    }
+
+    /**
+     * @return array<int, array{start: string, end: string}>
+     */
+    public function buckets(): array
+    {
+        return $this->buckets;
+    }
+
+    /**
+     * First day of each period (Y-m-d), the key of the period in exports.
+     *
+     * @return string[]
+     */
+    public function keys(): array
+    {
+        return array_column($this->buckets, 'start');
+    }
+
+    /**
+     * Short localized labels of the periods, for the charts.
+     *
+     * @return string[]
+     */
+    public function labels(): array
+    {
+        $formatter = Yii::$app->formatter;
+        $pattern = match ($this->step) {
+            self::STEP_MONTH => 'MMM yyyy',
+            self::STEP_WEEK => 'd MMM yy',
+            default => 'd MMM',
+        };
+
+        return array_map(static fn(array $bucket) => $formatter->asDate($bucket['start'], $pattern), $this->buckets);
+    }
+
+    /**
+     * The values of a metric per period, per dimension.
+     *
+     * @param string[]|null $dimensions only these dimensions; null: all
+     * @return array<string, array{values: array<int, int|null>, rebuilt: array<int, bool>}> dimension => series
+     */
+    public function get(string $metric, ?array $dimensions = null): array
+    {
+        // A page reads the same metric several times (tiles, charts, tables).
+        $key = $metric . '|' . ($dimensions === null ? '*' : json_encode($dimensions));
+
+        return $this->cache[$key] ??= $this->read($metric, $dimensions);
+    }
+
+    /**
+     * @param string[]|null $dimensions
+     */
+    private function read(string $metric, ?array $dimensions): array
+    {
+        $aggregation = Metrics::aggregation($metric);
+        $query = (new Query())
+            ->select(['day', 'dimension', 'value', 'source'])
+            ->from(DailyValue::tableName())
+            ->where(['metric' => $metric])
+            ->andWhere(['<=', 'day', $this->to])
+            ->andFilterWhere(['dimension' => $dimensions])
+            ->orderBy(['day' => SORT_ASC]);
+        if ($aggregation !== Metrics::AGG_LAST) {
+            $query->andWhere(['>=', 'day', $this->from]);
+        } else {
+            // A total is carried forward from before the period: from the
+            // last measured day (complete, see carryForward()), or from the
+            // start when only rebuilt values come before.
+            $start = (new Query())
+                ->from(DailyValue::tableName())
+                ->where(['metric' => $metric, 'source' => DailyValue::SOURCE_MEASURED])
+                ->andWhere(['<', 'day', $this->from])
+                ->andFilterWhere(['dimension' => $dimensions])
+                ->max('day');
+            if ($start !== null && $start !== false) {
+                $query->andWhere(['>=', 'day', $start]);
+            }
+        }
+
+        $byDay = [];
+        $known = [];
+        foreach ($query->each(2000) as $row) {
+            $byDay[$row['day']][$row['dimension']] = [(int)$row['value'], (int)$row['source'] === DailyValue::SOURCE_REBUILT];
+            $known[$row['dimension']] = true;
+        }
+        foreach ($dimensions ?? [] as $dimension) {
+            $known[$dimension] = true;
+        }
+
+        $result = [];
+        foreach (array_keys($known) as $dimension) {
+            $result[(string)$dimension] = ['values' => [], 'rebuilt' => []];
+        }
+
+        return $aggregation === Metrics::AGG_LAST
+            ? $this->carryForward($byDay, $result)
+            : $this->aggregate($byDay, $result, $aggregation);
+    }
+
+    /**
+     * The values of a metric per period, summed over its dimensions.
+     *
+     * @param string[]|null $dimensions
+     * @return array{values: array<int, int|null>, rebuilt: array<int, bool>}
+     */
+    public function sum(string $metric, ?array $dimensions = null): array
+    {
+        return self::add($this->get($metric, $dimensions), count($this->buckets));
+    }
+
+    /**
+     * The last value of a metric, summed over its dimensions (the value of
+     * the last period).
+     */
+    public function latest(string $metric, ?array $dimensions = null): ?int
+    {
+        $values = $this->sum($metric, $dimensions)['values'];
+
+        return $values === [] ? null : end($values);
+    }
+
+    /**
+     * The total of a flow over the whole period.
+     */
+    public function total(string $metric, ?array $dimensions = null): int
+    {
+        return (int)array_sum(array_filter($this->sum($metric, $dimensions)['values'], 'is_int'));
+    }
+
+    /**
+     * Adds up several series period by period: null + null = null.
+     *
+     * @param array<string, array{values: array<int, int|null>, rebuilt: array<int, bool>}> $series
+     * @return array{values: array<int, int|null>, rebuilt: array<int, bool>}
+     */
+    public static function add(array $series, int $length): array
+    {
+        $values = array_fill(0, $length, null);
+        $rebuilt = array_fill(0, $length, false);
+        foreach ($series as $one) {
+            foreach ($one['values'] as $i => $value) {
+                if ($value !== null) {
+                    $values[$i] = ($values[$i] ?? 0) + $value;
+                }
+                $rebuilt[$i] = $rebuilt[$i] || ($one['rebuilt'][$i] ?? false);
+            }
+        }
+
+        return ['values' => $values, 'rebuilt' => $rebuilt];
+    }
+
+    /**
+     * @param array<string, array<string, array{0: int, 1: bool}>> $byDay
+     * @param array<string, array{values: array, rebuilt: array}> $result
+     */
+    private function carryForward(array $byDay, array $result): array
+    {
+        $current = [];
+        $days = array_keys($byDay);
+        $d = 0;
+        foreach ($this->buckets as $bucket) {
+            while ($d < count($days) && $days[$d] <= $bucket['end']) {
+                $rows = $byDay[$days[$d]];
+                $measured = array_filter($rows, static fn(array $row) => !$row[1]) !== [];
+                if ($measured) {
+                    // A measured day is complete: what it does not list is 0.
+                    foreach (array_keys($result) as $dimension) {
+                        $current[$dimension] = $rows[$dimension] ?? [0, false];
+                    }
+                } else {
+                    $current = array_merge($current, $rows);
+                }
+                $d++;
+            }
+            foreach (array_keys($result) as $dimension) {
+                $result[$dimension]['values'][] = isset($current[$dimension]) ? $current[$dimension][0] : null;
+                $result[$dimension]['rebuilt'][] = isset($current[$dimension]) && $current[$dimension][1];
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param array<string, array<string, array{0: int, 1: bool}>> $byDay
+     * @param array<string, array{values: array, rebuilt: array}> $result
+     */
+    private function aggregate(array $byDay, array $result, string $aggregation): array
+    {
+        // Flows start on the first day with any value of the metric, and
+        // end with the last complete day: periods outside have no value.
+        $first = $byDay === [] ? null : array_key_first($byDay);
+        $flow = $aggregation === Metrics::AGG_SUM;
+        foreach ($this->buckets as $bucket) {
+            $inBucket = array_filter($byDay, static fn(string $day) => $day >= $bucket['start'] && $day <= $bucket['end'], ARRAY_FILTER_USE_KEY);
+            $covered = $first !== null && $bucket['end'] >= $first && $bucket['start'] <= $this->lastComplete;
+            foreach (array_keys($result) as $dimension) {
+                $values = [];
+                $rebuilt = false;
+                foreach ($inBucket as $rows) {
+                    if (isset($rows[$dimension])) {
+                        $values[] = $rows[$dimension][0];
+                        $rebuilt = $rebuilt || $rows[$dimension][1];
+                    }
+                }
+                $value = match (true) {
+                    $values === [] => $flow && $covered ? 0 : null,
+                    $aggregation === Metrics::AGG_SUM => array_sum($values),
+                    $aggregation === Metrics::AGG_MAX => max($values),
+                    default => (int)round(array_sum($values) / count($values)),
+                };
+                $result[$dimension]['values'][] = $value;
+                $result[$dimension]['rebuilt'][] = $rebuilt;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * @return array<int, array{start: string, end: string}>
+     */
+    private function makeBuckets(): array
+    {
+        $buckets = [];
+        $start = match ($this->step) {
+            // Weeks start on Monday, months on the 1st.
+            self::STEP_WEEK => date('Y-m-d', strtotime($this->from . ' monday this week')),
+            self::STEP_MONTH => substr($this->from, 0, 8) . '01',
+            default => $this->from,
+        };
+        while ($start <= $this->to) {
+            $next = match ($this->step) {
+                self::STEP_WEEK => date('Y-m-d', strtotime($start . ' +7 days')),
+                self::STEP_MONTH => date('Y-m-d', strtotime($start . ' first day of next month')),
+                default => date('Y-m-d', strtotime($start . ' +1 day')),
+            };
+            $buckets[] = ['start' => $start, 'end' => min($this->to, date('Y-m-d', strtotime($next . ' -1 day')))];
+            $start = $next;
+        }
+
+        return $buckets;
+    }
+
+    /**
+     * First day with a value, for the whole history; a year back when there
+     * is none yet.
+     */
+    private function firstDay(): string
+    {
+        $first = (new Query())->from(DailyValue::tableName())->min('day');
+
+        return is_string($first) && $first < $this->to ? $first : date('Y-m-d', strtotime($this->to . ' -364 days'));
+    }
+}

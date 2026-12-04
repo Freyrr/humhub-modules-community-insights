@@ -1,0 +1,668 @@
+<?php
+
+/**
+ * @license AGPL-3.0-or-later
+ */
+
+namespace humhub\modules\communityInsights\services;
+
+use humhub\modules\communityInsights\models\Sample;
+use humhub\modules\communityInsights\Module;
+use Yii;
+use yii\db\Expression;
+use yii\db\Query;
+
+/**
+ * What each tab of the module page shows, as plain data: key figures,
+ * charts and tables. The page renders it, the export writes it to CSV or
+ * Excel. Everything comes from the tables of the module, except the users
+ * online now (one query on the sessions).
+ *
+ * A chart: ['id', 'title', 'type' => line|column, 'unit' => count|bytes,
+ * 'stacked' => bool, 'labels' => string[], 'keys' => string[],
+ * 'series' => [['key', 'label', 'values' => (int|null)[], 'rebuilt' => bool[], 'partial' => bool]],
+ *  'incomplete' => index of a period not ended yet or -1, 'note' => ?string].
+ * rebuiltUntil is the index of the last rebuilt value, -1 if none.
+ */
+class Report
+{
+    public const TAB_OVERVIEW = 'overview';
+    public const TAB_USERS = 'users';
+    public const TAB_ONLINE = 'online';
+    public const TAB_CONTENT = 'content';
+    public const TAB_FILES = 'files';
+    public const TAB_SPACES = 'spaces';
+    public const TAB_ENGAGEMENT = 'engagement';
+    public const TABS = [self::TAB_OVERVIEW, self::TAB_ENGAGEMENT, self::TAB_USERS, self::TAB_ONLINE, self::TAB_CONTENT, self::TAB_FILES, self::TAB_SPACES];
+
+    public readonly Series $series;
+    private Module $module;
+    private ?int $now;
+
+    public function __construct(string $range = Series::RANGE_30D, ?Module $module = null, ?int $now = null)
+    {
+        $this->module = $module ?? Yii::$app->getModule('community-insights');
+        $this->now = $now;
+        $this->series = new Series($range, $now);
+    }
+
+    public static function tabLabels(): array
+    {
+        return [
+            self::TAB_OVERVIEW => Yii::t('CommunityInsightsModule.base', 'Overview'),
+            self::TAB_ENGAGEMENT => Yii::t('CommunityInsightsModule.base', 'Engagement'),
+            self::TAB_USERS => Yii::t('CommunityInsightsModule.base', 'Users'),
+            self::TAB_ONLINE => Yii::t('CommunityInsightsModule.base', 'Online'),
+            self::TAB_CONTENT => Yii::t('CommunityInsightsModule.base', 'Content'),
+            self::TAB_FILES => Yii::t('CommunityInsightsModule.base', 'Files'),
+            self::TAB_SPACES => Yii::t('CommunityInsightsModule.base', 'Spaces'),
+        ];
+    }
+
+    /**
+     * @return array{kpis: array, charts: array, tables: array}
+     */
+    public function tab(string $tab): array
+    {
+        return match ($tab) {
+            self::TAB_USERS => $this->users(),
+            self::TAB_ONLINE => $this->online(),
+            self::TAB_CONTENT => $this->content(),
+            self::TAB_FILES => $this->files(),
+            self::TAB_SPACES => $this->spaces(),
+            self::TAB_ENGAGEMENT => $this->engagement(),
+            default => $this->overview(),
+        };
+    }
+
+    private function overview(): array
+    {
+        $s = $this->series;
+        $now = $this->liveCounts();
+
+        return [
+            'kpis' => [
+                $this->kpi(Metrics::label(Metrics::USERS_TOTAL), $s->latest(Metrics::USERS_TOTAL), $this->change(Metrics::USERS_TOTAL)),
+                $this->kpi(Yii::t('CommunityInsightsModule.base', 'Online now'), $now['users'],
+                    Yii::t('CommunityInsightsModule.base', '{count} active in the last {minutes} minutes', ['count' => $now['active_users'] ?? '–', 'minutes' => $this->module->getActiveMinutes()])),
+                $this->kpi(Metrics::label(Metrics::ACTIVE_MONTH), $s->latest(Metrics::ACTIVE_MONTH)),
+                $this->kpi(Metrics::label(Metrics::SPACES_TOTAL), $s->latest(Metrics::SPACES_TOTAL), $this->change(Metrics::SPACES_TOTAL)),
+                $this->kpi(Metrics::label(Metrics::CONTENT_TOTAL), $s->latest(Metrics::CONTENT_TOTAL), $this->change(Metrics::CONTENT_TOTAL)),
+                $this->kpi(Metrics::label(Metrics::FILES_SIZE), $s->latest(Metrics::FILES_SIZE), $this->change(Metrics::FILES_SIZE), Metrics::UNIT_BYTES),
+            ],
+            'charts' => [
+                $this->chart('users-total', Metrics::label(Metrics::USERS_TOTAL), 'line', [
+                    $this->one(Metrics::USERS_TOTAL),
+                ]),
+                $this->activeUsersChart(),
+                $this->chart('content-new', Metrics::label(Metrics::CONTENT_NEW), 'column', [
+                    $this->one(Metrics::CONTENT_NEW),
+                ]),
+                $this->chart('online-peak', Metrics::label(Metrics::ONLINE_MAX), 'line', [
+                    $this->one(Metrics::ONLINE_MAX),
+                ]),
+            ],
+            'tables' => [],
+        ];
+    }
+
+    private function users(): array
+    {
+        $s = $this->series;
+        $status = $s->get(Metrics::USERS_STATUS, array_values(Metrics::USER_STATUSES));
+        $dau = $s->latest(Metrics::ACTIVE_DAY);
+        $mau = $s->latest(Metrics::ACTIVE_MONTH);
+        $rows = [];
+        foreach ($status as $dimension => $one) {
+            $values = $one['values'];
+            $rows[] = [Metrics::dimensionLabel(Metrics::USERS_STATUS, $dimension), $values === [] ? null : end($values)];
+        }
+
+        return [
+            'kpis' => [
+                $this->kpi(Metrics::label(Metrics::USERS_TOTAL), $s->latest(Metrics::USERS_TOTAL), $this->change(Metrics::USERS_TOTAL)),
+                $this->kpi(Metrics::label(Metrics::USERS_NEW), $s->total(Metrics::USERS_NEW), Series::rangeLabels()[$s->range]),
+                $this->kpi(Metrics::dimensionLabel(Metrics::USERS_STATUS, 'need_approval'), $s->latest(Metrics::USERS_STATUS, ['need_approval'])),
+                $this->kpi(Metrics::label(Metrics::USERS_NEVER_LOGGED_IN), $s->latest(Metrics::USERS_NEVER_LOGGED_IN),
+                    Yii::t('CommunityInsightsModule.base', 'Only enabled accounts are counted')),
+                $this->kpi(Yii::t('CommunityInsightsModule.base', 'Stickiness'), $dau !== null && $mau ? (int)round($dau / $mau * 100) : null,
+                    Yii::t('CommunityInsightsModule.base', 'How many of the monthly active users come back every day'), 'percent'),
+            ],
+            'charts' => [
+                $this->chart('users-total', Metrics::label(Metrics::USERS_TOTAL), 'line', [$this->one(Metrics::USERS_TOTAL)]),
+                $this->chart('users-new', Metrics::label(Metrics::USERS_NEW), 'column', [$this->one(Metrics::USERS_NEW)]),
+                $this->activeUsersChart(),
+            ],
+            'tables' => [
+                $this->table('users-status', Metrics::label(Metrics::USERS_STATUS),
+                    [Yii::t('CommunityInsightsModule.base', 'Status'), Yii::t('CommunityInsightsModule.base', 'Users')], ['text', 'count'], $rows),
+            ],
+        ];
+    }
+
+    /**
+     * Who writes, not only who reads: authors, concentration, reactivations,
+     * spaces alive, the cohorts and the hours of publication.
+     */
+    private function engagement(): array
+    {
+        $s = $this->series;
+        $authorsMonth = $s->latest(Metrics::AUTHORS_MONTH);
+        $activeMonth = $s->latest(Metrics::ACTIVE_MONTH);
+        // Authors are read from the content tables, active users from the
+        // sessions: someone who writes without a session (REST API, e-mail)
+        // is an author but not an active user. A share above 100% would only
+        // confuse: it is capped.
+        $ratio = $authorsMonth !== null && $activeMonth ? min(100, (int)round($authorsMonth / $activeMonth * 100)) : null;
+
+        // The cohorts: size and share still active, most recent first.
+        $sizes = $s->get(Metrics::COHORT_SIZE);
+        $actives = $s->get(Metrics::COHORT_ACTIVE);
+        $rows = [];
+        foreach ($sizes as $cohort => $one) {
+            $size = $this->last($one['values']);
+            $active = $this->last($actives[$cohort]['values'] ?? []);
+            if ($size !== null && $size > 0) {
+                $rows[] = [$cohort, $size, $active];
+            }
+        }
+        usort($rows, static fn(array $a, array $b) => strcmp((string)$b[0], (string)$a[0]));
+        $rows = array_slice($rows, 0, 24);
+
+        $heatmap = (new Engagement())->publishingHeatmap(90);
+        $heatmap['days'] = self::weekdayLabels();
+
+        return [
+            'kpis' => [
+                $this->kpi(Metrics::label(Metrics::AUTHORS_MONTH), $authorsMonth,
+                    Yii::t('CommunityInsightsModule.base', 'Users who wrote or reacted in the last 30 days')),
+                $this->kpi(Yii::t('CommunityInsightsModule.base', 'Authors among the active'), $ratio,
+                    Yii::t('CommunityInsightsModule.base', 'Share of the monthly active users who write or react, in percent'), 'percent'),
+                $this->kpi(Metrics::label(Metrics::AUTHORS_CONCENTRATION), $s->latest(Metrics::AUTHORS_CONCENTRATION),
+                    Yii::t('CommunityInsightsModule.base', 'Share of the last 30 days written by the 10 most active authors'), 'percent'),
+                $this->kpi(Metrics::label(Metrics::SPACES_ACTIVE), $s->latest(Metrics::SPACES_ACTIVE),
+                    Yii::t('CommunityInsightsModule.base', 'Spaces with content in the last 30 days')),
+                $this->kpi(Metrics::label(Metrics::USERS_REACTIVATED), $s->total(Metrics::USERS_REACTIVATED),
+                    Series::rangeLabels()[$s->range]),
+            ],
+            'charts' => [
+                $this->chart('authors', Yii::t('CommunityInsightsModule.base', 'Authors'), 'line', [
+                    $this->one(Metrics::AUTHORS_DAY), $this->one(Metrics::AUTHORS_WEEK), $this->one(Metrics::AUTHORS_MONTH),
+                ]),
+                $this->chart('concentration', Yii::t('CommunityInsightsModule.base', 'Concentration of the contributions'), 'line', [
+                    $this->one(Metrics::AUTHORS_CONCENTRATION),
+                ]),
+                $this->chart('spaces-active', Metrics::label(Metrics::SPACES_ACTIVE), 'line', [
+                    $this->one(Metrics::SPACES_ACTIVE),
+                ]),
+                $this->chart('reactivated', Metrics::label(Metrics::USERS_REACTIVATED), 'column', [
+                    $this->one(Metrics::USERS_REACTIVATED),
+                ]),
+            ],
+            'tables' => [
+                $this->table('cohorts', Yii::t('CommunityInsightsModule.base', 'Cohorts by month of registration'), [
+                    Yii::t('CommunityInsightsModule.base', 'Registered in'),
+                    Yii::t('CommunityInsightsModule.base', 'Users'),
+                    Yii::t('CommunityInsightsModule.base', 'Active in the last 30 days (%)'),
+                ], ['text', 'count', 'count'], $rows),
+            ],
+            'heatmap' => [
+                'title' => Yii::t('CommunityInsightsModule.base', 'When the community writes'),
+                'sheet' => Yii::t('CommunityInsightsModule.base', 'Publishing'),
+                'header' => Yii::t('CommunityInsightsModule.base', 'Content created'),
+                'note' => Yii::t('CommunityInsightsModule.base', 'Content created per weekday and hour, last 90 days. Times of the platform ({timeZone}).', [
+                    'timeZone' => Yii::$app->timeZone,
+                ]),
+                'tooltip' => Yii::t('CommunityInsightsModule.base', '{day} {hour}:00: {count} content items created'),
+                'empty' => $heatmap['total'] === 0,
+                'days' => $heatmap['days'],
+                'rows' => $heatmap['rows'],
+                'max' => $heatmap['max'],
+            ],
+        ];
+    }
+
+    private function online(): array
+    {
+        $s = $this->series;
+        $now = $this->liveCounts();
+        $peak = $s->sum(Metrics::ONLINE_MAX)['values'];
+        $peak = array_filter($peak, 'is_int');
+
+        return [
+            'kpis' => [
+                $this->kpi(Yii::t('CommunityInsightsModule.base', 'Online now'), $now['users'],
+                    Yii::t('CommunityInsightsModule.base', 'Signed-in users whose session has not ended')),
+                $this->kpi(Yii::t('CommunityInsightsModule.base', 'Active now'), $now['active_users'],
+                    Yii::t('CommunityInsightsModule.base', 'A request in the last {minutes} minutes', ['minutes' => $this->module->getActiveMinutes()])),
+                $this->kpi(Yii::t('CommunityInsightsModule.base', 'Guests now'), $now['guests'],
+                    Yii::t('CommunityInsightsModule.base', 'Visitors not signed in, search engines and bots included')),
+                $this->kpi(Yii::t('CommunityInsightsModule.base', 'Peak in the period'), $peak === [] ? null : max($peak), Series::rangeLabels()[$s->range]),
+            ],
+            'charts' => [
+                $this->lastDay(),
+                $this->chart('online-daily', Yii::t('CommunityInsightsModule.base', 'Users online per day'), 'line', [
+                    $this->one(Metrics::ONLINE_MAX), $this->one(Metrics::ONLINE_AVG), $this->one(Metrics::ONLINE_ACTIVE_MAX),
+                ]),
+            ],
+            'tables' => [],
+            'heatmap' => $this->heatmap(),
+        ];
+    }
+
+    private function content(): array
+    {
+        $s = $this->series;
+        $types = $this->topDimensions(Metrics::CONTENT_TOTAL);
+        $totals = $this->grouped(Metrics::CONTENT_TOTAL, $types);
+        $new = $this->grouped(Metrics::CONTENT_NEW, $types);
+        $rows = [];
+        foreach ($s->get(Metrics::CONTENT_TOTAL) as $type => $one) {
+            $values = $one['values'];
+            $current = $values === [] ? null : end($values);
+            $created = $s->total(Metrics::CONTENT_NEW, [$type]);
+            if ($current || $created) {
+                $rows[] = [Metrics::contentTypeLabel($type), $current, $created];
+            }
+        }
+        usort($rows, static fn(array $a, array $b) => ($b[1] ?? 0) <=> ($a[1] ?? 0));
+
+        return [
+            'kpis' => [
+                $this->kpi(Metrics::label(Metrics::CONTENT_TOTAL), $s->latest(Metrics::CONTENT_TOTAL), $this->change(Metrics::CONTENT_TOTAL)),
+                $this->kpi(Metrics::label(Metrics::CONTENT_NEW), $s->total(Metrics::CONTENT_NEW), Series::rangeLabels()[$s->range]),
+                $this->kpi(Metrics::label(Metrics::COMMENTS_NEW), $s->total(Metrics::COMMENTS_NEW), Series::rangeLabels()[$s->range]),
+                $this->kpi(Metrics::label(Metrics::LIKES_NEW), $s->total(Metrics::LIKES_NEW), Series::rangeLabels()[$s->range]),
+            ],
+            'charts' => [
+                $this->chart('content-total', Yii::t('CommunityInsightsModule.base', 'Content by type'), 'line', $totals),
+                $this->chart('content-new', Yii::t('CommunityInsightsModule.base', 'New content by type'), 'column', $new, true),
+                $this->chart('interactions', Yii::t('CommunityInsightsModule.base', 'Comments and likes'), 'line', [
+                    $this->one(Metrics::COMMENTS_NEW), $this->one(Metrics::LIKES_NEW),
+                ]),
+            ],
+            'tables' => [
+                $this->table('content-types', Yii::t('CommunityInsightsModule.base', 'Content by type'), [
+                    Yii::t('CommunityInsightsModule.base', 'Type'),
+                    Yii::t('CommunityInsightsModule.base', 'Published now'),
+                    Yii::t('CommunityInsightsModule.base', 'New in the period'),
+                ], ['text', 'count', 'count'], $rows),
+            ],
+        ];
+    }
+
+    private function files(): array
+    {
+        $s = $this->series;
+        $counts = $s->get(Metrics::FILES_COUNT, FileCategory::ALL);
+        $sizes = $s->get(Metrics::FILES_SIZE, FileCategory::ALL);
+        $totalSize = (int)$s->latest(Metrics::FILES_SIZE);
+        $rows = [];
+        foreach (FileCategory::ALL as $category) {
+            $count = $this->last($counts[$category]['values'] ?? []);
+            $size = $this->last($sizes[$category]['values'] ?? []);
+            $rows[] = [
+                FileCategory::label($category),
+                $count,
+                $size,
+                $count ? (int)round($size / $count) : null,
+                $totalSize > 0 && $size !== null ? round($size / $totalSize * 100, 1) : null,
+            ];
+        }
+        $byCategory = fn(string $metric) => array_map(fn(string $category) => $this->one($metric, [$category], FileCategory::label($category), $category),
+            FileCategory::ALL);
+
+        return [
+            'kpis' => [
+                $this->kpi(Metrics::label(Metrics::FILES_COUNT), $s->latest(Metrics::FILES_COUNT), $this->change(Metrics::FILES_COUNT)),
+                $this->kpi(Metrics::label(Metrics::FILES_SIZE), $s->latest(Metrics::FILES_SIZE), $this->change(Metrics::FILES_SIZE), Metrics::UNIT_BYTES),
+                $this->kpi(Metrics::label(Metrics::FILES_NEW), $s->total(Metrics::FILES_NEW), Series::rangeLabels()[$s->range]),
+                $this->kpi(Metrics::label(Metrics::FILES_NEW_SIZE), $s->total(Metrics::FILES_NEW_SIZE), Series::rangeLabels()[$s->range], Metrics::UNIT_BYTES),
+            ],
+            'charts' => [
+                $this->chart('files-size', Metrics::label(Metrics::FILES_SIZE), 'line', [$this->one(Metrics::FILES_SIZE)], false, Metrics::UNIT_BYTES),
+                $this->chart('files-new-size', Yii::t('CommunityInsightsModule.base', 'Size of the files uploaded by type'), 'column',
+                    $byCategory(Metrics::FILES_NEW_SIZE), true, Metrics::UNIT_BYTES),
+                $this->chart('files-new', Yii::t('CommunityInsightsModule.base', 'Files uploaded by type'), 'column',
+                    $byCategory(Metrics::FILES_NEW), true),
+            ],
+            'tables' => [
+                $this->table('files-types', Yii::t('CommunityInsightsModule.base', 'Files by type'), [
+                    Yii::t('CommunityInsightsModule.base', 'Type'),
+                    Yii::t('CommunityInsightsModule.base', 'Files'),
+                    Yii::t('CommunityInsightsModule.base', 'Size'),
+                    Yii::t('CommunityInsightsModule.base', 'Average size'),
+                    Yii::t('CommunityInsightsModule.base', 'Share of the storage (%)'),
+                ], ['text', 'count', 'bytes', 'bytes', 'decimal'], $rows),
+            ],
+        ];
+    }
+
+    private function spaces(): array
+    {
+        $s = $this->series;
+        $rows = static function (array $series, string $metric): array {
+            $rows = [];
+            foreach ($series as $dimension => $one) {
+                $values = $one['values'];
+                $rows[] = [Metrics::dimensionLabel($metric, $dimension), $values === [] ? null : end($values)];
+            }
+
+            return $rows;
+        };
+
+        return [
+            'kpis' => [
+                $this->kpi(Metrics::label(Metrics::SPACES_TOTAL), $s->latest(Metrics::SPACES_TOTAL), $this->change(Metrics::SPACES_TOTAL)),
+                $this->kpi(Metrics::label(Metrics::SPACES_NEW), $s->total(Metrics::SPACES_NEW), Series::rangeLabels()[$s->range]),
+                $this->kpi(Metrics::dimensionLabel(Metrics::SPACES_STATUS, 'archived'), $s->latest(Metrics::SPACES_STATUS, ['archived'])),
+            ],
+            'charts' => [
+                $this->chart('spaces-total', Metrics::label(Metrics::SPACES_TOTAL), 'line', [$this->one(Metrics::SPACES_TOTAL)]),
+                $this->chart('spaces-new', Metrics::label(Metrics::SPACES_NEW), 'column', [$this->one(Metrics::SPACES_NEW)]),
+            ],
+            'tables' => [
+                $this->table('spaces-status', Metrics::label(Metrics::SPACES_STATUS),
+                    [Yii::t('CommunityInsightsModule.base', 'Status'), Yii::t('CommunityInsightsModule.base', 'Spaces')], ['text', 'count'],
+                    $rows($s->get(Metrics::SPACES_STATUS, array_values(Metrics::SPACE_STATUSES)), Metrics::SPACES_STATUS)),
+                $this->table('spaces-visibility', Metrics::label(Metrics::SPACES_VISIBILITY),
+                    [Yii::t('CommunityInsightsModule.base', 'Visibility'), Yii::t('CommunityInsightsModule.base', 'Spaces')], ['text', 'count'],
+                    $rows($s->get(Metrics::SPACES_VISIBILITY, array_values(Metrics::SPACE_VISIBILITIES)), Metrics::SPACES_VISIBILITY)),
+            ],
+        ];
+    }
+
+    /**
+     * The samples of the last 24 hours.
+     */
+    private function lastDay(): array
+    {
+        $now = $this->now ?? time();
+        $samples = Sample::find()
+            ->where(['>=', 'sampled_at', date('Y-m-d H:i:s', $now - 86400)])
+            ->andWhere(['<=', 'sampled_at', date('Y-m-d H:i:s', $now)])
+            ->orderBy(['sampled_at' => SORT_ASC])
+            ->all();
+        $labels = [];
+        $keys = [];
+        $series = ['users' => [], 'active_users' => [], 'guests' => []];
+        foreach ($samples as $sample) {
+            $keys[] = $sample->sampled_at;
+            $labels[] = Yii::$app->formatter->asTime($sample->sampled_at, 'short');
+            foreach (array_keys($series) as $name) {
+                $series[$name][] = (int)$sample->$name;
+            }
+        }
+        $names = [
+            'users' => Yii::t('CommunityInsightsModule.base', 'Online'),
+            'active_users' => Yii::t('CommunityInsightsModule.base', 'Active'),
+            'guests' => Yii::t('CommunityInsightsModule.base', 'Guests'),
+        ];
+
+        return [
+            'id' => 'online-24h',
+            'title' => Yii::t('CommunityInsightsModule.base', 'Last 24 hours'),
+            'type' => 'line',
+            'unit' => Metrics::UNIT_COUNT,
+            'stacked' => false,
+            'ownAxis' => true,
+            'labels' => $labels,
+            'keys' => $keys,
+            'series' => array_map(static fn(string $name) => [
+                'key' => $name,
+                'label' => $names[$name],
+                'values' => $series[$name],
+                'rebuilt' => [],
+                'partial' => false,
+            ], array_keys($series)),
+            'incomplete' => -1,
+            'note' => Yii::t('CommunityInsightsModule.base', 'Times of the platform ({timeZone}). Guests include search engines and bots.', [
+                'timeZone' => Yii::$app->timeZone,
+            ]),
+        ];
+    }
+
+    /**
+     * Average users online per weekday and hour, over the samples kept.
+     *
+     * @return array{title: string, sheet: string, header: string, note: string, tooltip: string, empty: bool, days: string[], rows: array<int, array<int, int|null>>, max: int}
+     */
+    private function heatmap(): array
+    {
+        $rows = (new Query())
+            ->select([
+                // WEEKDAY(): 0 = Monday.
+                'd' => new Expression('WEEKDAY(sampled_at)'),
+                'h' => new Expression('HOUR(sampled_at)'),
+                'avg' => 'AVG(users)',
+                'n' => 'COUNT(*)',
+            ])
+            ->from(Sample::tableName())
+            ->groupBy(['d', 'h'])
+            ->all();
+        $grid = array_fill(0, 7, array_fill(0, 24, null));
+        $max = 0;
+        $samples = 0;
+        foreach ($rows as $row) {
+            $value = (int)round((float)$row['avg']);
+            $grid[(int)$row['d']][(int)$row['h']] = $value;
+            $max = max($max, $value);
+            $samples += (int)$row['n'];
+        }
+        $days = self::weekdayLabels();
+
+        return [
+            'title' => Yii::t('CommunityInsightsModule.base', 'Average users online by weekday and hour'),
+            'sheet' => Yii::t('CommunityInsightsModule.base', 'Week'),
+            'header' => Yii::t('CommunityInsightsModule.base', 'Average users online'),
+            'note' => Yii::t('CommunityInsightsModule.base', 'Hours of the platform ({timeZone}), averaged over the samples kept (up to {days} days).', [
+                'timeZone' => Yii::$app->timeZone,
+                'days' => $this->module->getSampleRetentionDays(),
+            ]),
+            'tooltip' => Yii::t('CommunityInsightsModule.base', '{day} {hour}:00: {count} users online on average'),
+            'empty' => $samples === 0,
+            'days' => $days,
+            'rows' => $grid,
+            'max' => $max,
+        ];
+    }
+
+    /**
+     * Short localized names of the weekdays, Monday first.
+     *
+     * @return string[]
+     */
+    private static function weekdayLabels(): array
+    {
+        $days = [];
+        for ($i = 0; $i < 7; $i++) {
+            // 2024-01-01 was a Monday.
+            $days[] = Yii::$app->formatter->asDate('2024-01-0' . ($i + 1), 'EEE');
+        }
+
+        return $days;
+    }
+
+    /**
+     * The dimensions of a metric with the highest last value, at most
+     * Module::$maxChartSeries; the order is stable for a given state of the
+     * platform, so that a type keeps its color.
+     *
+     * @return string[]
+     */
+    private function topDimensions(string $metric): array
+    {
+        $last = [];
+        foreach ($this->series->get($metric) as $dimension => $one) {
+            // The value at the end of the period: a type used much in the
+            // past and no longer does not take the place of a current one.
+            $values = array_filter($one['values'], 'is_int');
+            $last[$dimension] = $values === [] ? 0 : end($values);
+        }
+        arsort($last);
+
+        return array_slice(array_keys($last), 0, $this->module->maxChartSeries);
+    }
+
+    /**
+     * One series per dimension in $top, plus "Other" for the rest.
+     */
+    private function grouped(string $metric, array $top): array
+    {
+        $all = $this->series->get($metric);
+        $series = [];
+        foreach ($top as $dimension) {
+            if (isset($all[$dimension])) {
+                $series[] = $this->fromSeries($all[$dimension], Metrics::dimensionLabel($metric, $dimension), $dimension, $this->isPartial($metric));
+                unset($all[$dimension]);
+            }
+        }
+        if ($all !== []) {
+            $series[] = $this->fromSeries(Series::add($all, count($this->series->buckets())), Yii::t('CommunityInsightsModule.base', 'Other'), 'other',
+                $this->isPartial($metric));
+        }
+
+        return $series;
+    }
+
+    private function one(string $metric, ?array $dimensions = null, ?string $label = null, ?string $key = null): array
+    {
+        return $this->fromSeries($this->series->sum($metric, $dimensions), $label ?? Metrics::label($metric), $key ?? $metric,
+            $this->isPartial($metric));
+    }
+
+    /**
+     * True when the value of a period not ended yet grows until it ends:
+     * flows (sums), peaks and averages. A total is the state of its last
+     * day, complete also for the current period.
+     */
+    private function isPartial(string $metric): bool
+    {
+        return Metrics::aggregation($metric) !== Metrics::AGG_LAST;
+    }
+
+    /**
+     * @param array{values: array<int, int|null>, rebuilt: array<int, bool>} $series
+     */
+    private function fromSeries(array $series, string $label, string $key, bool $partial = false): array
+    {
+        return [
+            'key' => $key,
+            'label' => $label,
+            'values' => $series['values'],
+            'rebuilt' => array_values($series['rebuilt']),
+            'partial' => $partial,
+        ];
+    }
+
+    /**
+     * Daily, weekly and monthly active users: three measures with their
+     * own aggregation, explained under the chart.
+     */
+    private function activeUsersChart(): array
+    {
+        $chart = $this->chart('active-users', Yii::t('CommunityInsightsModule.base', 'Active users'), 'line', [
+            $this->one(Metrics::ACTIVE_DAY), $this->one(Metrics::ACTIVE_WEEK), $this->one(Metrics::ACTIVE_MONTH),
+        ]);
+        $chart['note'] = $this->series->step === Series::STEP_DAY
+            ? Yii::t('CommunityInsightsModule.base', 'Each point: users with a request on that day, in the 7 days and in the 30 days up to that day. A user is counted once per line.')
+            : Yii::t('CommunityInsightsModule.base', 'Daily: the average per day of the period. Weekly and monthly: users with a request in the 7 and 30 days up to the last day of the period. A user is counted once per line.');
+
+        return $chart;
+    }
+
+    private function chart(string $id, string $title, string $type, array $series, bool $stacked = false, string $unit = Metrics::UNIT_COUNT): array
+    {
+        $partial = array_filter($series, static fn(array $one) => $one['partial']) !== [];
+        $count = count($this->series->buckets());
+
+        return [
+            // A week or a month not ended: its sums, peaks and averages
+            // still grow (today is counted from the next daily run).
+            'incomplete' => $partial && $this->series->step !== Series::STEP_DAY ? $count - 1 : -1,
+            'note' => null,
+            'id' => $id,
+            'title' => $title,
+            'type' => $type,
+            'unit' => $unit,
+            'stacked' => $stacked,
+            'ownAxis' => false,
+            'labels' => $this->series->labels(),
+            'keys' => $this->series->keys(),
+            'series' => $series,
+        ];
+    }
+
+    private function table(string $id, string $title, array $columns, array $formats, array $rows): array
+    {
+        return ['id' => $id, 'title' => $title, 'columns' => $columns, 'formats' => $formats, 'rows' => $rows];
+    }
+
+    private function kpi(string $label, ?int $value, ?string $hint = null, string $unit = Metrics::UNIT_COUNT): array
+    {
+        return ['label' => $label, 'value' => $value, 'hint' => $hint, 'unit' => $unit];
+    }
+
+    /**
+     * "+12 in the period (+9 before)" for a total: the last value minus
+     * the first of the period, against the same difference of the period
+     * of the same length just before. "Since the start" has no period
+     * before.
+     */
+    private function change(string $metric): ?string
+    {
+        $values = array_values(array_filter($this->series->sum($metric)['values'], 'is_int'));
+        if (count($values) < 2) {
+            return null;
+        }
+        $change = end($values) - $values[0];
+        $formatted = $this->formatChange($metric, $change);
+        $inPeriod = Yii::t('CommunityInsightsModule.base', '{change} in the period', ['change' => $formatted]);
+
+        if ($this->series->range === Series::RANGE_ALL) {
+            return $inPeriod;
+        }
+        $before = new Series($this->series->range, strtotime($this->series->from) - 86400);
+        $previousValues = array_values(array_filter($before->sum($metric)['values'], 'is_int'));
+        if (count($previousValues) < 2) {
+            return $inPeriod;
+        }
+        $previous = $this->formatChange($metric, end($previousValues) - $previousValues[0]);
+
+        return Yii::t('CommunityInsightsModule.base', '{change} in the period ({before} in the previous one)', [
+            'change' => $formatted,
+            'before' => $previous,
+        ]);
+    }
+
+    private function formatChange(string $metric, int $change): string
+    {
+        $formatted = Metrics::unit($metric) === Metrics::UNIT_BYTES
+            ? Yii::$app->formatter->asShortSize(abs($change), 1)
+            : Yii::$app->formatter->asInteger(abs($change));
+
+        return ($change < 0 ? '−' : '+') . $formatted;
+    }
+
+    private function last(array $values): ?int
+    {
+        return $values === [] ? null : end($values);
+    }
+
+    /**
+     * The users online now. An error here (e.g. sessions not readable)
+     * shows "–" instead of breaking the page.
+     *
+     * @return array{sessions: int|null, users: int|null, active_users: int|null, guests: int|null}
+     */
+    private function liveCounts(): array
+    {
+        try {
+            return (new Sampler($this->module))->count($this->now);
+        } catch (\Throwable $e) {
+            Yii::error($e, 'community-insights');
+
+            return ['sessions' => null, 'users' => null, 'active_users' => null, 'guests' => null];
+        }
+    }
+}

@@ -1,0 +1,207 @@
+<?php
+
+/**
+ * @license AGPL-3.0-or-later
+ */
+
+use humhub\components\View;
+use humhub\helpers\Html;
+use humhub\modules\communityInsights\services\Metrics;
+use yii\helpers\Json;
+
+/* @var $this View */
+/* @var $tab string */
+/* @var $data array{kpis: array, charts: array, tables: array, heatmap?: array} */
+/* @var $signals array<int, array{level: string, text: string}> */
+
+$formatter = Yii::$app->formatter;
+$format = static function ($value, string $unit) use ($formatter): string {
+    if ($value === null || $value === '') {
+        return '–';
+    }
+
+    return match ($unit) {
+        Metrics::UNIT_BYTES, 'bytes' => $formatter->asShortSize($value, 1),
+        'percent' => $formatter->asInteger($value) . ' %',
+        'decimal' => $formatter->asDecimal($value, 1),
+        'text' => Html::encode($value),
+        default => $formatter->asInteger($value),
+    };
+};
+$hasRebuilt = false;
+foreach ($data['charts'] as $chart) {
+    foreach ($chart['series'] as $series) {
+        $hasRebuilt = $hasRebuilt || in_array(true, $series['rebuilt'], true);
+    }
+}
+// Nothing recorded yet: where to look.
+$noData = Yii::t('CommunityInsightsModule.base', 'No data yet. The module records the figures with the cron jobs of HumHub: the users online every few minutes, the other figures every night. A warning at the top of the page tells when the cron jobs do not run.');
+?>
+<?php if (!empty($signals)): ?>
+    <div class="ci-signals mb-4">
+        <?php foreach ($signals as $signal): ?>
+            <?php $class = ['red' => 'danger', 'yellow' => 'warning', 'green' => 'success'][$signal['level']] ?? 'info'; ?>
+            <?php $icon = ['red' => 'fa-circle', 'yellow' => 'fa-adjust', 'green' => 'fa-circle'][$signal['level']] ?? 'fa-info-circle'; ?>
+            <div class="alert alert-<?= $class ?> ci-signal py-2 mb-2">
+                <i class="fa <?= $icon ?>"></i> <?= Html::encode($signal['text']) ?>
+            </div>
+        <?php endforeach; ?>
+    </div>
+<?php endif; ?>
+<div class="ci-kpis mb-4">
+    <?php foreach ($data['kpis'] as $kpi): ?>
+        <div class="ci-kpi">
+            <div class="ci-kpi-label"><?= Html::encode($kpi['label']) ?></div>
+            <div class="ci-kpi-value"><?= $format($kpi['value'], $kpi['unit']) ?></div>
+            <?php if ($kpi['hint'] !== null): ?>
+                <div class="ci-kpi-hint"><?= Html::encode($kpi['hint']) ?></div>
+            <?php endif; ?>
+        </div>
+    <?php endforeach; ?>
+</div>
+
+<div class="row">
+    <?php foreach ($data['charts'] as $chart): ?>
+        <?php
+        $config = [
+            'type' => $chart['type'],
+            'unit' => $chart['unit'],
+            'stacked' => $chart['stacked'],
+            'labels' => $chart['labels'],
+            'series' => array_map(static fn(array $s) => [
+                'label' => $s['label'],
+                'values' => $s['values'],
+                'rebuilt' => $s['rebuilt'],
+            ], $chart['series']),
+            'incomplete' => $chart['incomplete'],
+        ];
+        $empty = array_filter($chart['series'], static fn(array $s) => array_filter($s['values'], 'is_int') !== []) === [];
+        ?>
+        <div class="col-xl-6 mb-4">
+            <figure class="ci-chart-card" id="community-insights-chart-<?= Html::encode($chart['id']) ?>">
+                <figcaption class="ci-chart-title"><?= Html::encode($chart['title']) ?></figcaption>
+                <?php if ($empty): ?>
+                    <p class="text-body-secondary ci-chart-empty"><?= $noData ?></p>
+                <?php else: ?>
+                    <div class="ci-chart" role="img" aria-label="<?= Html::encode($chart['title']) ?>" data-ci-chart="<?= Html::encode(Json::encode($config)) ?>"></div>
+                    <?php if ($chart['note'] !== null): ?>
+                        <p class="ci-chart-note text-body-secondary small"><?= Html::encode($chart['note']) ?></p>
+                    <?php endif; ?>
+                    <?php if ($chart['incomplete'] >= 0): ?>
+                        <p class="ci-chart-note text-body-secondary small"><?= Yii::t('CommunityInsightsModule.base', 'The last period has not ended yet (outlined column, dotted line): its values still grow.') ?></p>
+                    <?php endif; ?>
+                    <details class="ci-chart-data">
+                        <summary><?= Yii::t('CommunityInsightsModule.base', 'Show the data') ?></summary>
+                        <div class="table-responsive">
+                            <table class="table table-sm">
+                                <thead>
+                                <tr>
+                                    <th scope="col"><?= Yii::t('CommunityInsightsModule.base', 'Period') ?></th>
+                                    <?php foreach ($chart['series'] as $series): ?>
+                                        <th scope="col" class="text-end"><?= Html::encode($series['label']) ?></th>
+                                    <?php endforeach; ?>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <?php foreach (array_reverse(array_keys($chart['labels'])) as $i): ?>
+                                    <tr>
+                                        <th scope="row"><?= Html::encode($chart['labels'][$i]) ?><?= $i === $chart['incomplete'] ? ' (' . Yii::t('CommunityInsightsModule.base', 'in progress') . ')' : '' ?></th>
+                                        <?php foreach ($chart['series'] as $series): ?>
+                                            <td class="text-end"><?= $format($series['values'][$i] ?? null, $chart['unit']) ?><?= ($series['rebuilt'][$i] ?? false) ? ' *' : '' ?></td>
+                                        <?php endforeach; ?>
+                                    </tr>
+                                <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </details>
+                <?php endif; ?>
+            </figure>
+        </div>
+    <?php endforeach; ?>
+</div>
+<?php if ($hasRebuilt): ?>
+    <p class="text-body-secondary small">
+        <?= Yii::t('CommunityInsightsModule.base', 'Dashed lines, lighter columns and values marked with * are rebuilt from the creation dates kept by HumHub: for the days before the module was installed and for the days its daily run missed. What was deleted in the meantime is missing.') ?>
+    </p>
+<?php endif; ?>
+
+<?php if (isset($data['heatmap'])): ?>
+    <?php $heatmap = $data['heatmap']; ?>
+    <h5 class="mt-2"><?= Html::encode($heatmap['title']) ?></h5>
+    <p class="text-body-secondary small"><?= Html::encode($heatmap['note']) ?></p>
+    <?php if ($heatmap['empty']): ?>
+        <p class="text-body-secondary"><?= $noData ?></p>
+    <?php else: ?>
+        <div class="table-responsive mb-4">
+            <table class="ci-heatmap" id="community-insights-heatmap">
+                <thead>
+                <tr>
+                    <th scope="col"></th>
+                    <?php for ($h = 0; $h < 24; $h++): ?>
+                        <th scope="col"><?= $h ?></th>
+                    <?php endfor; ?>
+                </tr>
+                </thead>
+                <tbody>
+                <?php foreach ($heatmap['rows'] as $d => $hours): ?>
+                    <tr>
+                        <th scope="row"><?= Html::encode($heatmap['days'][$d]) ?></th>
+                        <?php foreach ($hours as $h => $value): ?>
+                            <?php
+                            // 9 steps of one hue, from almost the surface to full.
+                            $step = $value === null || $heatmap['max'] === 0 ? -1 : (int)round($value / $heatmap['max'] * 8);
+                            // No sample at that hour is not 0 users online.
+                            $title = $value === null
+                                ? Yii::t('CommunityInsightsModule.base', '{day} {hour}:00: no data', ['day' => $heatmap['days'][$d], 'hour' => $h])
+                                : strtr($heatmap['tooltip'], [
+                                    '{day}' => $heatmap['days'][$d],
+                                    '{hour}' => $h,
+                                    '{count}' => $value,
+                                ]);
+                            ?>
+                            <td class="ci-heat-<?= $step < 0 ? 'none' : $step ?>" title="<?= Html::encode($title) ?>">
+                                <span class="visually-hidden"><?= $value ?? '–' ?></span>
+                            </td>
+                        <?php endforeach; ?>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+            <div class="ci-heat-legend text-body-secondary small mt-1">
+                <span><?= Yii::$app->formatter->asInteger(0) ?></span>
+                <?php for ($i = 0; $i <= 8; $i++): ?>
+                    <span class="ci-heat-<?= $i ?>"></span>
+                <?php endfor; ?>
+                <span><?= Yii::$app->formatter->asInteger($heatmap['max']) ?></span>
+            </div>
+        </div>
+    <?php endif; ?>
+<?php endif; ?>
+
+<?php foreach ($data['tables'] as $table): ?>
+    <h5 class="mt-2"><?= Html::encode($table['title']) ?></h5>
+    <div class="table-responsive mb-4">
+        <table class="table table-sm" id="community-insights-table-<?= Html::encode($table['id']) ?>">
+            <thead>
+            <tr>
+                <?php foreach ($table['columns'] as $i => $column): ?>
+                    <th scope="col"<?= $table['formats'][$i] === 'text' ? '' : ' class="text-end"' ?>><?= Html::encode($column) ?></th>
+                <?php endforeach; ?>
+            </tr>
+            </thead>
+            <tbody>
+            <?php if ($table['rows'] === []): ?>
+                <tr><td colspan="<?= count($table['columns']) ?>" class="text-body-secondary"><?= $noData ?></td></tr>
+            <?php endif; ?>
+            <?php foreach ($table['rows'] as $row): ?>
+                <tr>
+                    <?php foreach ($row as $i => $value): ?>
+                        <td<?= $table['formats'][$i] === 'text' ? '' : ' class="text-end"' ?>><?= $format($value, $table['formats'][$i]) ?></td>
+                    <?php endforeach; ?>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+<?php endforeach; ?>

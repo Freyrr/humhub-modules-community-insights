@@ -1,0 +1,163 @@
+<?php
+
+/**
+ * @license AGPL-3.0-or-later
+ */
+
+namespace humhub\modules\communityInsights\controllers;
+
+use humhub\modules\admin\components\Controller;
+use humhub\modules\admin\permissions\ManageModules;
+use humhub\modules\admin\permissions\SeeAdminInformation;
+use humhub\modules\communityInsights\jobs\BackfillJob;
+use humhub\modules\communityInsights\models\ConfigureForm;
+use humhub\modules\communityInsights\Module;
+use humhub\modules\communityInsights\services\Exporter;
+use humhub\modules\communityInsights\services\Health;
+use humhub\modules\communityInsights\services\Report;
+use humhub\modules\communityInsights\services\Series;
+use humhub\modules\communityInsights\services\Signals;
+use Yii;
+use yii\web\BadRequestHttpException;
+use yii\web\Response;
+
+/**
+ * The module page: one tab per area, the settings and the export.
+ *
+ * The figures are for users who may see the information pages of the
+ * administration (permission "See admin information"), so that they can
+ * be given to community managers who are not system administrators. The
+ * settings need the permission to manage modules too.
+ *
+ * @property Module $module
+ */
+class AdminController extends Controller
+{
+    public const TAB_SETTINGS = 'settings';
+
+    /**
+     * @inheritdoc
+     */
+    protected function getAccessRules()
+    {
+        return [
+            ['permissions' => SeeAdminInformation::class],
+            ['permissions' => ManageModules::class, 'actions' => ['settings', 'rebuild']],
+        ];
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function beforeAction($action)
+    {
+        if (!parent::beforeAction($action)) {
+            return false;
+        }
+        (new Health($this->module))->recordWebSession();
+
+        return true;
+    }
+
+    public function actionIndex($tab = Report::TAB_OVERVIEW, $range = Series::RANGE_30D)
+    {
+        if ($tab === self::TAB_SETTINGS) {
+            return $this->redirect(['settings']);
+        }
+        $tab = in_array($tab, Report::TABS, true) ? $tab : Report::TAB_OVERVIEW;
+        $warnings = (new Health($this->module))->warnings();
+
+        // The tables of the module may be missing or damaged (a migration
+        // failed, a backup partly restored): the page still opens, with a
+        // warning instead of the figures.
+        try {
+            $report = new Report((string)$range, $this->module);
+            $data = $report->tab($tab);
+            $range = $report->series->range;
+        } catch (\Throwable $e) {
+            Yii::error($e, 'community-insights');
+            $data = null;
+            $range = in_array($range, Series::RANGES, true) ? $range : Series::RANGE_30D;
+            $warnings[] = ['level' => 'warning', 'text' => Yii::t('CommunityInsightsModule.base',
+                'The figures cannot be read: the tables of the module are missing or damaged. The error was logged; disabling and enabling the module starts the recording over, but loses the history.')];
+        }
+
+        $signals = [];
+        if ($tab === Report::TAB_OVERVIEW && $data !== null) {
+            try {
+                $signals = (new Signals())->compute();
+            } catch (\Throwable $e) {
+                Yii::error($e, 'community-insights');
+            }
+        }
+
+        return $this->render('index', [
+            'tab' => $tab,
+            'range' => $range,
+            'data' => $data,
+            'warnings' => $warnings,
+            'signals' => $signals,
+            'module' => $this->module,
+        ]);
+    }
+
+    public function actionSettings()
+    {
+        $form = new ConfigureForm($this->module);
+        if ($form->load(Yii::$app->request->post()) && $form->save()) {
+            $this->view->saved();
+
+            return $this->redirect(['settings']);
+        }
+
+        return $this->render('index', [
+            'tab' => self::TAB_SETTINGS,
+            'range' => Series::RANGE_30D,
+            'model' => $form,
+            'warnings' => (new Health($this->module))->warnings(),
+            'module' => $this->module,
+        ]);
+    }
+
+    /**
+     * Queues a new rebuild of the history: the values rebuilt before are
+     * replaced, the measured ones are kept.
+     */
+    public function actionRebuild()
+    {
+        if (!Yii::$app->request->isPost) {
+            throw new BadRequestHttpException('POST required.');
+        }
+        $this->module->settings->delete('backfillAt');
+        Yii::$app->queue->push(new BackfillJob(['replace' => true]));
+        $this->view->success(Yii::t('CommunityInsightsModule.base', 'The history will be rebuilt by the queue of HumHub in the next minutes.'));
+
+        return $this->redirect(['settings']);
+    }
+
+    public function actionExport($tab = Report::TAB_OVERVIEW, $range = Series::RANGE_30D, $format = Exporter::FORMAT_CSV)
+    {
+        $tab = (string)$tab;
+        if ($tab !== 'all' && !in_array($tab, Report::TABS, true)) {
+            throw new BadRequestHttpException('Unknown tab.');
+        }
+        try {
+            $file = (new Exporter($this->module))->export($tab, (string)$range, (string)$format);
+        } catch (\Throwable $e) {
+            Yii::error($e, 'community-insights');
+            $this->view->error(Yii::t('CommunityInsightsModule.base', 'The export failed. The error was logged.'));
+
+            return $this->redirect(['index', 'tab' => $tab === 'all' ? Report::TAB_OVERVIEW : $tab, 'range' => $range]);
+        }
+        $response = Yii::$app->response;
+        $response->on(Response::EVENT_AFTER_SEND, static function () use ($file) {
+            @unlink($file['path']);
+        });
+
+        $mimeType = str_ends_with($file['name'], '.csv')
+            ? 'text/csv'
+            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+        return $response->sendFile($file['path'], $file['name'], ['mimeType' => $mimeType]);
+    }
+}
