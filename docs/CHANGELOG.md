@@ -1,6 +1,11 @@
 Changelog
 =========
 
+1.0.1 (December 5, 2026)
+------------------------
+- *Authors among the active* (Engagement tab) never shows more than 100%: authors who write without a web session (API, email, console) are not among the active users.
+- Documentation: the table of the engagement metrics in METRICS.md was split by a paragraph.
+
 1.0.0 (December 4, 2026)
 ------------------------
 First version.

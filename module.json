@@ -1,6 +1,6 @@
 {
     "id": "community-insights",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "name": "Community Insights",
     "description": "Statistics of the community for administrators: users online every few minutes, daily, weekly and monthly active users, who writes (authors, concentration, spaces alive, cohorts), users, spaces, content of every type and files by type, now and over time. The history is recorded every day in tables of the module and, on installation, rebuilt from the creation dates already in HumHub. Signals read the trends as traffic lights. Charts, tables, CSV and Excel export, console commands. Only aggregated figures are shown: nobody is listed by name.",
     "humhub": {

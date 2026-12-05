@@ -97,17 +97,17 @@ few weeks only.
 | `authors.day` | Average | Users who created content, a comment or a like on the day. Over a week or a month: the average per day. |
 | `authors.week` | Total | Users who wrote or reacted in the 7 days ending on the day. |
 | `authors.month` | Total | The same over 30 days. |
-
-The authors and the active users are counted in different ways: authors
-from what they created, actives from the sessions. Content created
-without a web session (through the API, by email, by the console) makes
-an author who is not an active user, so the share of authors among the
-active can pass 100%.
 | `authors.concentration` | Total | Share of the content and comments of the 30 days up to the day written by the 10 authors who wrote most, in percent. High: the community depends on a few. |
 | `spaces.active` | Total | Spaces with published content in the 30 days up to the day. |
 | `users.reactivated` | New | Users active on the day after a silence of at least 30 days. A user never seen before is not a reactivation; a return after a silence longer than the retention of the active days cannot be told from a first activity and is missed. The active days are kept for 62 days, so only returns after an absence of 30 to about 60 days are seen. |
 | `cohort.size` | Total | Users registered in the month given by the dimension (`YYYY-MM`), deleted users left out. |
 | `cohort.active` | Total | Share of the cohort active in the 30 days up to the day, in percent. |
+
+The authors and the active users are counted in different ways: authors
+from what they created, actives from the sessions. Content created
+without a web session (through the API, by email, by the console) makes
+an author who is not an active user, so the raw share of authors among
+the active could pass 100%; the tile caps it at 100%.
 
 ## Files
 
