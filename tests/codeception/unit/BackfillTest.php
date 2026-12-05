@@ -67,6 +67,26 @@ class BackfillTest extends InsightsTestCase
         $this->assertSame(DailyValue::SOURCE_REBUILT, $this->source('2026-02-10', Metrics::AUTHORS_DAY));
     }
 
+    public function testWhoWritesIsRebuiltAlsoBeforeTheFirstDay(): void
+    {
+        // firstDay comes from the oldest rows (the users of June 2025
+        // here). A comment written before it is an anomaly the first year
+        // catches anyway: the engagement must reach it too.
+        Yii::$app->db->createCommand()->update('user', ['created_at' => '2025-06-01 10:00:00'])->execute();
+        $contentId = (int)(new \yii\db\Query())->from('content')->min('id');
+        Yii::$app->db->createCommand()->insert('comment', [
+            'content_id' => $contentId,
+            'message' => 'Backfill test',
+            'created_by' => 2,
+            'created_at' => '2025-05-20 10:00:00',
+        ])->execute();
+
+        (new Backfill($this->module()))->run(false, strtotime('2026-03-01 12:00'));
+
+        $this->assertGreaterThanOrEqual(1, $this->stored('2025-05-20', Metrics::AUTHORS_DAY));
+        $this->assertSame(DailyValue::SOURCE_REBUILT, $this->source('2025-05-20', Metrics::AUTHORS_DAY));
+    }
+
     public function testMeasuredValuesAreNeverReplaced(): void
     {
         $this->module()->settings->set('firstDay', '2026-01-01');
