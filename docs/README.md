@@ -21,7 +21,8 @@ content and which files take the space?
   (*stickiness*), counted without counting anybody twice.
 - **Engagement**: who writes, not only who reads. Authors per day, week
   and month, how concentrated the contributions are, spaces alive, members
-  back after an absence, cohorts by month of registration, and when the
+  back after an absence, cohorts by month of registration and their
+  retention, and when the
   community writes.
 - **Signals** on the Overview: the figures of the last 90 days read as
   traffic lights (red, yellow, green), each with what to look at.

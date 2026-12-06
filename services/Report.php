@@ -6,6 +6,7 @@
 
 namespace humhub\modules\communityInsights\services;
 
+use humhub\modules\communityInsights\models\DailyValue;
 use humhub\modules\communityInsights\models\Sample;
 use humhub\modules\communityInsights\Module;
 use Yii;
@@ -64,7 +65,7 @@ class Report
      */
     public function tab(string $tab): array
     {
-        return match ($tab) {
+        $data = match ($tab) {
             self::TAB_USERS => $this->users(),
             self::TAB_ONLINE => $this->online(),
             self::TAB_CONTENT => $this->content(),
@@ -73,6 +74,11 @@ class Report
             self::TAB_ENGAGEMENT => $this->engagement(),
             default => $this->overview(),
         };
+        // Where the measured values start: everything before is either
+        // rebuilt (marked) or absent, depending on the figure.
+        $data['recordingSince'] = $this->series->firstMeasuredDay();
+
+        return $data;
     }
 
     private function overview(): array
@@ -190,7 +196,7 @@ class Report
                     $this->one(Metrics::AUTHORS_DAY), $this->one(Metrics::AUTHORS_WEEK), $this->one(Metrics::AUTHORS_MONTH),
                 ]),
                 $this->chart('concentration', Yii::t('CommunityInsightsModule.base', 'Concentration of the contributions'), 'line', [
-                    $this->one(Metrics::AUTHORS_CONCENTRATION),
+                    $this->one(Metrics::AUTHORS_CONCENTRATION), $this->one(Metrics::AUTHORS_CONCENTRATION_CONTENT),
                 ]),
                 $this->chart('spaces-active', Metrics::label(Metrics::SPACES_ACTIVE), 'line', [
                     $this->one(Metrics::SPACES_ACTIVE),
@@ -205,6 +211,7 @@ class Report
                     Yii::t('CommunityInsightsModule.base', 'Users'),
                     Yii::t('CommunityInsightsModule.base', 'Active in the last 30 days (%)'),
                 ], ['text', 'count', 'count'], $rows),
+                $this->cohortTriangle(),
             ],
             'heatmap' => [
                 'title' => Yii::t('CommunityInsightsModule.base', 'When the community writes'),
@@ -219,6 +226,71 @@ class Report
                 'rows' => $heatmap['rows'],
                 'max' => $heatmap['max'],
             ],
+        ];
+    }
+
+    /**
+     * The classic retention triangle: one row per cohort, one column per
+     * month since the registration, the share of the cohort still active in
+     * the 30 days up to the end of that month. The cells before the start
+     * of the recording stay empty: the activity of a day is not rebuildable.
+     *
+     * Only what the table shows is read: the 12 most recent cohorts (from the
+     * users, as the daily run does) and the last week of each of their
+     * months, by range on the primary key. A month whose last day has no
+     * value (the cron jobs did not run) takes the last value of its last week.
+     */
+    private function cohortTriangle(): array
+    {
+        $cohorts = (new Query())
+            ->select(['cohort' => "DATE_FORMAT(created_at, '%Y-%m')"])
+            ->distinct()
+            ->from('user')
+            ->where(['!=', 'status', \humhub\modules\user\models\User::STATUS_SOFT_DELETED])
+            ->andWhere(['IS NOT', 'created_at', null])
+            ->orderBy(['cohort' => SORT_DESC])
+            ->limit(12)
+            ->column();
+        $byCohort = array_fill_keys(array_map('strval', $cohorts), []);
+        if ($cohorts !== []) {
+            $rows = (new Query())
+                ->select(['day', 'dimension', 'value'])
+                ->from(DailyValue::tableName())
+                ->where(['between', 'day', min($cohorts) . '-01', $this->series->lastComplete])
+                ->andWhere(['metric' => Metrics::COHORT_ACTIVE, 'dimension' => $cohorts])
+                ->andWhere(new Expression('day > LAST_DAY(day) - INTERVAL 7 DAY'))
+                ->orderBy(['day' => SORT_ASC])
+                ->all();
+            foreach ($rows as $row) {
+                // Ordered by day: the last day of each month wins.
+                $byCohort[(string)$row['dimension']][substr((string)$row['day'], 0, 7)] = (int)$row['value'];
+            }
+        }
+
+        $months = range(0, 12);
+        $columns = array_merge(
+            [Yii::t('CommunityInsightsModule.base', 'Registered in')],
+            array_map(static fn(int $m) => '+' . $m, $months)
+        );
+        $tableRows = [];
+        foreach ($byCohort as $cohort => $values) {
+            $row = [$cohort];
+            foreach ($months as $m) {
+                // The share at the end of the m-th month after the registration.
+                $month = date('Y-m', strtotime($cohort . '-01 +' . $m . ' months'));
+                $endOfMonth = date('Y-m-t', strtotime($month . '-01'));
+                $row[] = $endOfMonth > $this->series->lastComplete ? null : ($values[$month] ?? null);
+            }
+            $tableRows[] = $row;
+        }
+
+        return [
+            'id' => 'cohorts-triangle',
+            'title' => Yii::t('CommunityInsightsModule.base', 'Retention of the cohorts'),
+            'note' => Yii::t('CommunityInsightsModule.base', 'Share of the cohort active in the 30 days up to the end of each month after the registration (+0 is the month of the registration itself), in percent. The empty cells are the months before the start of the recording or not ended yet: the activity of a day cannot be rebuilt. The most recent 12 cohorts.'),
+            'columns' => $columns,
+            'formats' => array_merge(['text'], array_fill(0, count($months), 'percent')),
+            'rows' => $tableRows,
         ];
     }
 
@@ -595,7 +667,7 @@ class Report
 
     private function table(string $id, string $title, array $columns, array $formats, array $rows): array
     {
-        return ['id' => $id, 'title' => $title, 'columns' => $columns, 'formats' => $formats, 'rows' => $rows];
+        return ['id' => $id, 'title' => $title, 'note' => null, 'columns' => $columns, 'formats' => $formats, 'rows' => $rows];
     }
 
     private function kpi(string $label, ?int $value, ?string $hint = null, string $unit = Metrics::UNIT_COUNT): array

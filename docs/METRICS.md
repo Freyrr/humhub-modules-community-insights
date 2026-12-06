@@ -85,8 +85,9 @@ charts show the most frequent types and sum the others as *Other*.
 ## Engagement
 
 Who writes, not only who reads. Authors, concentration and spaces alive
-are read from what was created (content, comments and likes, which HumHub
-keeps): they are exact like the flows, and like the flows they are rebuilt
+are read from what was created (published content — drafts, scheduled and
+deleted content are left out, like in the flows — comments and likes, which
+HumHub keeps): they are exact like the flows, and like the flows they are rebuilt
 for the history and miss what was deleted in the meantime. Reactivations
 and the cohorts read the active days instead: they are measured at the
 daily run and cannot be rebuilt, because the active days are kept for a
@@ -98,10 +99,18 @@ few weeks only.
 | `authors.week` | Total | Users who wrote or reacted in the 7 days ending on the day. |
 | `authors.month` | Total | The same over 30 days. |
 | `authors.concentration` | Total | Share of the content and comments of the 30 days up to the day written by the 10 authors who wrote most, in percent. High: the community depends on a few. |
+| `authors.concentration_content` | Total | The same share on the published content alone, without the comments: the concentration of who writes, against who discusses. |
 | `spaces.active` | Total | Spaces with published content in the 30 days up to the day. |
 | `users.reactivated` | New | Users active on the day after a silence of at least 30 days. A user never seen before is not a reactivation; a return after a silence longer than the retention of the active days cannot be told from a first activity and is missed. The active days are kept for 62 days, so only returns after an absence of 30 to about 60 days are seen. |
 | `cohort.size` | Total | Users registered in the month given by the dimension (`YYYY-MM`), deleted users left out. |
 | `cohort.active` | Total | Share of the cohort active in the 30 days up to the day, in percent. |
+
+The retention triangle of the Engagement tab reads `cohort.active` at the end
+of each month after the registration: row per cohort, column per month since
+the registration (+0 is the registration month itself), the share still
+active in the 30 days up to the end of that month. It is the classic cohort
+retention, with one honest limit: the cells of the months before the start of
+the recording are empty, because the activity of a day cannot be rebuilt.
 
 The authors and the active users are counted in different ways: authors
 from what they created, actives from the sessions. Content created

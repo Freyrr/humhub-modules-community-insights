@@ -117,20 +117,29 @@ class Engagement
     {
         foreach (array_keys($days) as $day) {
             $totals = [];
+            $totalsC = [];
             for ($d = 0; $d < 30; $d++) {
                 $back = date('Y-m-d', strtotime($day . ' -' . $d . ' days'));
                 foreach ($pairs[$back] ?? [] as $author => $row) {
                     // Likes are not authorship of the conversation: content and comments only.
-                    $totals[$author] = ($totals[$author] ?? 0) + ($row['posts'] ?? 0);
+                    $totals[$author] = ($totals[$author] ?? 0) + ($row['posts'] ?? 0) + ($row['comments'] ?? 0);
+                    $totalsC[$author] = ($totalsC[$author] ?? 0) + ($row['posts'] ?? 0);
                 }
             }
             $sum = array_sum($totals);
-            if ($sum === 0) {
-                continue;
+            if ($sum > 0) {
+                arsort($totals);
+                $top = array_sum(array_slice($totals, 0, 10, true));
+                $days[$day][Metrics::AUTHORS_CONCENTRATION][''] = (int)round($top / $sum * 100);
             }
-            arsort($totals);
-            $top = array_sum(array_slice($totals, 0, 10, true));
-            $days[$day][Metrics::AUTHORS_CONCENTRATION][''] = (int)round($top / $sum * 100);
+            // The same on the content alone, without the comments: the
+            // concentration of who writes, against who discusses.
+            $sumC = array_sum($totalsC);
+            if ($sumC > 0) {
+                arsort($totalsC);
+                $topC = array_sum(array_slice($totalsC, 0, 10, true));
+                $days[$day][Metrics::AUTHORS_CONCENTRATION_CONTENT][''] = (int)round($topC / $sumC * 100);
+            }
         }
     }
 
@@ -173,22 +182,32 @@ class Engagement
     {
         $pairs = [];
         foreach ($tables as $table) {
-            $rows = (new Query())
+            $query = (new Query())
                 ->select(['day' => 'DATE(created_at)', 'created_by', 'n' => 'COUNT(*)'])
                 ->from($table)
                 ->where(['>=', 'created_at', $since])
                 ->andWhere(['<', 'created_at', date('Y-m-d', strtotime($to . ' +1 day'))])
                 ->andWhere(['IS NOT', 'created_by', null])
-                ->groupBy(['day', 'created_by'])
-                ->each(2000);
-            foreach ($rows as $row) {
+                ->groupBy(['day', 'created_by']);
+            if ($table === 'content') {
+                // Only published content makes an author, like the flows:
+                // drafts, scheduled and deleted content are left out.
+                $query->andWhere(['state' => Content::STATE_PUBLISHED]);
+            }
+            foreach ($query->each(2000) as $row) {
                 $day = (string)$row['day'];
                 $author = (string)$row['created_by'];
                 $pairs[$day][$author]['n'] = ($pairs[$day][$author]['n'] ?? 0) + (int)$row['n'];
-                if ($table !== 'like') {
-                    $pairs[$day][$author]['posts'] = ($pairs[$day][$author]['posts'] ?? 0) + (int)$row['n'];
-                } else {
+                foreach (['content' => 'posts', 'comment' => 'comments'] as $t => $key) {
+                    if ($table === $t) {
+                        $pairs[$day][$author][$key] = ($pairs[$day][$author][$key] ?? 0) + (int)$row['n'];
+                    } else {
+                        $pairs[$day][$author][$key] = $pairs[$day][$author][$key] ?? 0;
+                    }
+                }
+                if ($table === 'like') {
                     $pairs[$day][$author]['posts'] = $pairs[$day][$author]['posts'] ?? 0;
+                    $pairs[$day][$author]['comments'] = $pairs[$day][$author]['comments'] ?? 0;
                 }
             }
         }

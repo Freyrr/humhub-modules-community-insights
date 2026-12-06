@@ -120,7 +120,11 @@ $noData = Yii::t('CommunityInsightsModule.base', 'No data yet. The module record
         </div>
     <?php endforeach; ?>
 </div>
-<?php if ($hasRebuilt): ?>
+<?php if (($data['recordingSince'] ?? null) !== null): ?>
+    <p class="text-body-secondary small">
+        <?= Yii::t('CommunityInsightsModule.base', 'The recording started on {date}: before that day the values marked with * (dashed lines, lighter columns) are rebuilt from the creation dates kept by HumHub, and what was deleted in the meantime is missing. Active and online users, returns after an absence and the cohorts cannot be rebuilt: they only exist from the start of the recording.', ['date' => Yii::$app->formatter->asDate($data['recordingSince'], 'medium')]) ?>
+    </p>
+<?php elseif ($hasRebuilt): ?>
     <p class="text-body-secondary small">
         <?= Yii::t('CommunityInsightsModule.base', 'Dashed lines, lighter columns and values marked with * are rebuilt from the creation dates kept by HumHub: for the days before the module was installed and for the days its daily run missed. What was deleted in the meantime is missing.') ?>
     </p>
@@ -181,6 +185,9 @@ $noData = Yii::t('CommunityInsightsModule.base', 'No data yet. The module record
 
 <?php foreach ($data['tables'] as $table): ?>
     <h5 class="mt-2"><?= Html::encode($table['title']) ?></h5>
+    <?php if (!empty($table['note'])): ?>
+        <p class="text-body-secondary small"><?= Html::encode($table['note']) ?></p>
+    <?php endif; ?>
     <div class="table-responsive mb-4">
         <table class="table table-sm" id="community-insights-table-<?= Html::encode($table['id']) ?>">
             <thead>

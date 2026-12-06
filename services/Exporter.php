@@ -8,6 +8,7 @@ namespace humhub\modules\communityInsights\services;
 
 use humhub\modules\communityInsights\Module;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Shared\Date;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -180,10 +181,17 @@ class Exporter
                 $header[$i] .= ' (' . Yii::t('CommunityInsightsModule.base', 'bytes') . ')';
             }
         }
-        $this->writeRow($sheet, 1, $header);
-        $this->styleHeader($sheet);
+        // The note of the table, when there is one, is a row above the
+        // header: a sheet has no other place for it.
+        $first = 1;
+        if (!empty($table['note'])) {
+            $this->writeRow($sheet, 1, [$table['note']]);
+            $first = 2;
+        }
+        $this->writeRow($sheet, $first, $header);
+        $this->styleHeader($sheet, $first);
         foreach ($table['rows'] as $i => $row) {
-            $this->writeRow($sheet, $i + 2, $row);
+            $this->writeRow($sheet, $first + 1 + $i, $row);
         }
         $this->autoSize($sheet, count($header));
     }
@@ -275,6 +283,9 @@ class Exporter
             [Yii::t('CommunityInsightsModule.base', 'One row per'), $steps[$series->step]],
             [Yii::t('CommunityInsightsModule.base', 'Totals'), Yii::t('CommunityInsightsModule.base', 'Value on the last day of the period.')],
             [Yii::t('CommunityInsightsModule.base', 'New'), Yii::t('CommunityInsightsModule.base', 'Sum of the days of the period. The current day is counted from the next daily run.')],
+            [Yii::t('CommunityInsightsModule.base', 'Recording since'), $series->firstMeasuredDay() === null
+                ? Yii::t('CommunityInsightsModule.base', 'nothing recorded yet')
+                : Yii::$app->formatter->asDate($series->firstMeasuredDay(), 'medium') . ' — ' . Yii::t('CommunityInsightsModule.base', 'active and online users, returns after an absence and the cohorts exist only from this day on; the other figures are rebuilt also before')],
             [Yii::t('CommunityInsightsModule.base', 'Rebuilt'), Yii::t('CommunityInsightsModule.base', '1: the row has values rebuilt from the creation dates of HumHub, for the days before the module was installed or the days its daily run missed; what was deleted in the meantime is missing.')],
             [Yii::t('CommunityInsightsModule.base', 'In progress'), Yii::t('CommunityInsightsModule.base', '1: the week or month has not ended; its sums, peaks and averages still grow.')],
             [Yii::t('CommunityInsightsModule.base', 'Active users'), Yii::t('CommunityInsightsModule.base', 'Daily: users with a request on the day (per week or month: the average per day). Weekly and monthly: users with a request in the 7 and 30 days up to the last day of the period.')],
@@ -313,9 +324,9 @@ class Exporter
     /**
      * Bold on a light blue background, to tell the header row from the data.
      */
-    private function styleHeader(Worksheet $sheet): void
+    private function styleHeader(Worksheet $sheet, int $row = 1): void
     {
-        $style = $sheet->getStyle('A1:' . $sheet->getHighestColumn(1) . '1');
+        $style = $sheet->getStyle('A' . $row . ':' . $sheet->getHighestColumn($row) . $row);
         $style->getFont()->setBold(true);
         $style->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setARGB('FFDDEBF7');
     }
@@ -323,8 +334,16 @@ class Exporter
     private function writeRow(Worksheet $sheet, int $row, array $values): void
     {
         foreach (array_values($values) as $i => $value) {
-            if ($value !== null) {
-                $sheet->setCellValue(Coordinate::stringFromColumnIndex($i + 1) . $row, $value);
+            if ($value === null) {
+                continue;
+            }
+            $cell = Coordinate::stringFromColumnIndex($i + 1) . $row;
+            // A string stays a string even when it looks like a number
+            // ("+0" of the cohort triangle), a number stays a number.
+            if (is_string($value)) {
+                $sheet->setCellValueExplicit($cell, $value, DataType::TYPE_STRING);
+            } else {
+                $sheet->setCellValue($cell, $value);
             }
         }
     }

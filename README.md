@@ -21,7 +21,7 @@ day of the platform.
   counting anybody twice.
 - **Engagement**: who writes, not only who reads. Authors, concentration of
   the contributions, spaces alive, members back after an absence, cohorts
-  by month of registration, when the community writes.
+  by month of registration and their retention, when the community writes.
 - **Signals** on the Overview: red, yellow and green readings of the last
   90 days, each with what to look at.
 - **Users, spaces, content and files** over time: totals and new ones, users

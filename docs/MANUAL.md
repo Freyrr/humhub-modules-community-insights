@@ -46,6 +46,11 @@ something is going well (growth, members coming back, contributions
 spreading over more authors). Every signal suggests what to look at or do;
 a figure the module cannot read produces no signal instead of a guess.
 
+The thresholds are calibrated on communities of a medium size. In a small
+community — a few dozens of active users — normal oscillations can light a
+red or a yellow (half of a small number is a small number): read the signals
+there as hints to verify, not as verdicts.
+
 ### Engagement
 
 The Engagement tab is about who writes, because a community lives of its
@@ -62,7 +67,9 @@ authors more than of its readers:
   share could pass 100% and is capped.
 - **Concentration** is the share of the content and comments of the last
   30 days written by the 10 most active authors. Above 70% the community
-  depends on a few people, and the signals say so in red.
+  depends on a few people, and the signals say so in red. The chart shows
+  also the share on the content alone, without the comments: comparing the
+  two tells whether the few are the ones who write or the ones who discuss.
 - **Spaces alive** are the spaces with content in the last 30 days:
   many spaces and few alive ones mean dispersion, not size.
 - **Users back after a month** counts the members active again after a
@@ -74,6 +81,13 @@ authors more than of its readers:
   stays, or the community fills a leaking bucket. Cohorts and reactivations
   are measured from the active days and build up from the installation;
   authors, concentration and spaces alive are rebuilt for the whole history.
+- The **retention of the cohorts** is the classic triangle: a row per
+  cohort, a column per month since the registration (+0 is the registration
+  month itself), the share still active in the 30 days up to the end of
+  that month. Read down a column, the rows tell whether the recent cohorts
+  keep their members better than the old ones did at the same age. The
+  empty cells are the months before the start of the recording or not ended
+  yet: the activity of a day cannot be rebuilt.
 - **When the community writes** is the heatmap of the content created per
   weekday and hour of the last 90 days: against the heatmap of the users
   online (when they read), it tells when to publish and animate.
@@ -106,6 +120,10 @@ the peak "at 14:00" of the platform, not of their own clock.
 - Rebuilt values are drawn dashed (lines) or lighter (columns), and marked
   with `*` in the tables: the days before the module was installed and the
   days its daily run missed (see [Rebuilt values](METRICS.md#rebuilt-values)).
+  Under the charts a small print always tells on which day the recording
+  started: everything before that day is either rebuilt (marked) or absent —
+  active and online users, returns after an absence and the cohorts cannot
+  be rebuilt and exist only from that day on.
 - **Active users** shows three different measures. *Daily*: users with a
   request on the day; per week or month, the average per day. *Weekly* and
   *monthly*: users with a request in the 7 and 30 days up to the last day

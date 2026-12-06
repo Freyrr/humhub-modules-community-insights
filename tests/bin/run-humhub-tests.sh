@@ -16,7 +16,7 @@ KEEP="${2:-}"
 MODULE_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 DB=ci-test-db
 APP=ci-test-humhub
-IMAGE="${HUMHUB_IMAGE:-humhub/humhub:1.19}"
+IMAGE="${HUMHUB_IMAGE:-humhub/humhub:1.19.5}"
 
 if ! docker inspect "$DB" > /dev/null 2>&1; then
     docker run -d --name "$DB" -e MARIADB_ROOT_PASSWORD=root -e MARIADB_DATABASE=humhub_test mariadb:11 \

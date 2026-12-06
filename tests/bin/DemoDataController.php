@@ -68,7 +68,10 @@ class DemoDataController extends Controller
         $spaces = [];
         foreach (['Welcome' => Space::VISIBILITY_ALL, 'Projects' => Space::VISIBILITY_REGISTERED_ONLY, 'Events' => Space::VISIBILITY_REGISTERED_ONLY,
                      'Board' => Space::VISIBILITY_NONE, 'Archive 2024' => Space::VISIBILITY_NONE] as $name => $visibility) {
-            $space = new Space(['name' => $name, 'visibility' => $visibility, 'join_policy' => Space::JOIN_POLICY_FREE]);
+            // A description is needed: HumHub shows it in the header of the
+            // space and fails on NULL (Space::getDisplayNameSub() returns a string).
+            $space = new Space(['name' => $name, 'description' => 'Demo space: ' . $name,
+                'visibility' => $visibility, 'join_policy' => Space::JOIN_POLICY_FREE]);
             $space->save();
             foreach ($users as $user) {
                 if (!$space->isMember($user->id) && mt_rand(0, 2) > 0) {

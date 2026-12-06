@@ -42,7 +42,7 @@ bash tests/bin/run-humhub-tests.sh            # unit and functional
 bash tests/bin/run-humhub-tests.sh unit --keep  # keep the containers for faster reruns
 ```
 
-The script starts MariaDB and the official `humhub/humhub:1.19` image (which
+The script starts MariaDB and the official `humhub/humhub:1.19.5` image (which
 ships Codeception and the HumHub test suite), installs the test database,
 gives the database another default collation, enables the module and runs
 the suites.

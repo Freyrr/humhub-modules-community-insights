@@ -10,6 +10,7 @@ use communityInsights\InsightsTestCase;
 use humhub\modules\communityInsights\models\DailyValue;
 use humhub\modules\communityInsights\services\Metrics;
 use humhub\modules\communityInsights\services\Report;
+use Yii;
 
 /**
  * What the tabs show.
@@ -75,6 +76,30 @@ class ReportTest extends InsightsTestCase
         $this->assertSame('percent', $tab['kpis'][1]['unit']);
     }
 
+    public function testTheRetentionTriangleReadsTheEndOfEachMonth(): void
+    {
+        // Everybody registered in October 2026: one cohort.
+        Yii::$app->db->createCommand()->update('user', ['created_at' => '2026-10-15 10:00:00'])->execute();
+        // +0: the last day of October.
+        $this->value('2026-10-31', Metrics::COHORT_ACTIVE, 80, '2026-10');
+        // +1: November 30 missing (the cron jobs did not run), the 27th is in the last week.
+        $this->value('2026-11-27', Metrics::COHORT_ACTIVE, 60, '2026-10');
+        // Not the end of a month: never read.
+        $this->value('2026-11-10', Metrics::COHORT_ACTIVE, 99, '2026-10');
+
+        $tab = (new Report('30d', $this->module(), strtotime('2026-12-10 12:00:00')))->tab(Report::TAB_ENGAGEMENT);
+        $triangle = null;
+        foreach ($tab['tables'] as $table) {
+            if ($table['id'] === 'cohorts-triangle') {
+                $triangle = $table;
+            }
+        }
+
+        $this->assertNotNull($triangle);
+        $this->assertSame(['2026-10', 80, 60, null], array_slice($triangle['rows'][0], 0, 4));
+        $this->assertSame('+0', $triangle['columns'][1]);
+    }
+
     public function testFirstDayIsReadWithoutBeingStored(): void
     {
         $this->assertSame(date('Y-m-d'), $this->module()->getFirstDay());
@@ -84,6 +109,19 @@ class ReportTest extends InsightsTestCase
         $this->module()->settings->set('firstDay', '2026-01-01');
         $this->module()->startRecording();
         $this->assertSame('2026-01-01', $this->module()->getFirstDay());
+    }
+
+    public function testFirstDayOfAnUpgradeIsTheOldestMeasuredDay(): void
+    {
+        // A module enabled before the setting existed has measured rows
+        // already: their oldest day is the true start of the recording,
+        // not the day of the first daily run after the update.
+        \humhub\modules\communityInsights\services\DailyStore::put('2026-03-14', [Metrics::USERS_TOTAL => ['' => 10]]);
+        $this->module()->settings->set('firstDay', null);
+
+        $this->module()->startRecording();
+
+        $this->assertSame('2026-03-14', $this->module()->settings->getUncached('firstDay'));
     }
 
     private function chart(array $tab, string $id): array

@@ -64,6 +64,19 @@ class Series
         $this->buckets = $this->makeBuckets();
     }
 
+    /**
+     * The day the module started recording (setting "firstDay", shown as
+     * "Recording since" in the Settings tab): everything before it is either
+     * rebuilt or absent. Null when the recording has not started yet.
+     */
+    public function firstMeasuredDay(): ?string
+    {
+        $module = Yii::$app->getModule('community-insights');
+        $day = $module?->settings->get('firstDay');
+
+        return is_string($day) && $day !== '' ? $day : null;
+    }
+
     public static function rangeLabels(): array
     {
         return [

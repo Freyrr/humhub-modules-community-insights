@@ -46,6 +46,7 @@ class Metrics
     public const AUTHORS_WEEK = 'authors.week';
     public const AUTHORS_MONTH = 'authors.month';
     public const AUTHORS_CONCENTRATION = 'authors.concentration';
+    public const AUTHORS_CONCENTRATION_CONTENT = 'authors.concentration_content';
     public const SPACES_ACTIVE = 'spaces.active';
     public const USERS_REACTIVATED = 'users.reactivated';
     public const COHORT_SIZE = 'cohort.size';
@@ -164,6 +165,7 @@ class Metrics
             self::AUTHORS_WEEK => Yii::t('CommunityInsightsModule.base', 'Authors per week'),
             self::AUTHORS_MONTH => Yii::t('CommunityInsightsModule.base', 'Authors per month'),
             self::AUTHORS_CONCENTRATION => Yii::t('CommunityInsightsModule.base', 'Share of the top 10 authors (%)'),
+            self::AUTHORS_CONCENTRATION_CONTENT => Yii::t('CommunityInsightsModule.base', 'Top 10 share, content only (%)'),
             self::SPACES_ACTIVE => Yii::t('CommunityInsightsModule.base', 'Spaces alive'),
             self::USERS_REACTIVATED => Yii::t('CommunityInsightsModule.base', 'Users back after a month'),
             self::COHORT_SIZE => Yii::t('CommunityInsightsModule.base', 'Users of the cohort'),

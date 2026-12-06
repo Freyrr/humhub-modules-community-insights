@@ -1,6 +1,15 @@
 Changelog
 =========
 
+1.1.0 (December 6, 2026)
+------------------------
+- **Retention of the cohorts** (Engagement tab and export): for each of the 12 most recent cohorts, the share active in the 30 days up to the end of each month after the registration (+0 to +12).
+- **Concentration, content only**: the concentration chart shows a second line, the share of the top 10 authors counting only content (posts, wiki pages...), without comments.
+- Authors are counted only from published content: drafts, scheduled and deleted content do not make an author.
+- The note under the charts says the day the recording started, and the export notes have a *Recording since* row; a module enabled before 1.1.0 takes it from its oldest measured day.
+- Excel export: text cells are written as text, so labels like `+0` are not read as numbers.
+- Documentation: the small-community caveat of the concentration, the two concentration lines, the retention table.
+
 1.0.1 (December 5, 2026)
 ------------------------
 - *Authors among the active* (Engagement tab) never shows more than 100%: authors who write without a web session (API, email, console) are not among the active users.

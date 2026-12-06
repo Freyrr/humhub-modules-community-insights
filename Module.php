@@ -121,9 +121,17 @@ class Module extends \humhub\components\Module
     public function startRecording(): void
     {
         $day = $this->settings->get('firstDay');
-        if (!is_string($day) || preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) !== 1) {
-            $this->settings->set('firstDay', date('Y-m-d'));
+        if (is_string($day) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) === 1) {
+            return;
         }
+        // A module enabled before this setting existed has measured rows
+        // already: their oldest day is the true start of the recording.
+        // A fresh module has none, and starts today.
+        $measured = (new \yii\db\Query())
+            ->from(\humhub\modules\communityInsights\models\DailyValue::tableName())
+            ->where(['source' => \humhub\modules\communityInsights\models\DailyValue::SOURCE_MEASURED])
+            ->min('day');
+        $this->settings->set('firstDay', $measured !== null && $measured !== false ? (string)$measured : date('Y-m-d'));
     }
 
     /**

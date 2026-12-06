@@ -43,6 +43,22 @@ class EngagementTest extends InsightsTestCase
         $this->assertSame(0, $values['2030-01-05'][Metrics::AUTHORS_WEEK]['']);
     }
 
+    public function testOnlyPublishedContentMakesAuthors(): void
+    {
+        // A deleted and a draft post on the 10th: neither makes its writer an
+        // author, like the flows count only published content.
+        $deleted = $this->post('2030-01-10 10:00:00', 2);
+        Content::updateAll(['state' => Content::STATE_DELETED], ['id' => $deleted->content->id]);
+        $draft = $this->post('2030-01-10 11:00:00', 3);
+        Content::updateAll(['state' => Content::STATE_DRAFT], ['id' => $draft->content->id]);
+        // A published one instead does.
+        $this->post('2030-01-10 12:00:00', 4);
+
+        $values = (new Engagement())->compute('2030-01-10', '2030-01-10');
+
+        $this->assertSame(1, $values['2030-01-10'][Metrics::AUTHORS_DAY]['']);
+    }
+
     public function testCommentsAndLikesMakeAuthors(): void
     {
         $post = $this->post('2030-01-10 10:00:00', 2);
