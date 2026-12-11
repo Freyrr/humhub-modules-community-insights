@@ -1,9 +1,9 @@
 Changelog
 =========
 
-1.1.2 (December 11, 2026)
+1.0.2 (December 11, 2026)
 -------------------------
-Replaces 1.1.0, withdrawn before its publication on the Marketplace: everything of 1.1.0 is here.
+The tags v1.1.0 and v1.1.2 on GitHub were published by mistake and withdrawn: this version contains all of them.
 
 - **Statistics of each space**: the Spaces tab lists the activity of every space in the period (members, new members, content, comments, likes, authors); each space has its own statistics page (menu of the space → Statistics) for its owner and administrators, with the new permission *See the statistics of the space*. The members over time are shown as *Current members, by the day they joined* (who left is not kept by HumHub, so the line never goes down); the activity by space is kept in the cache for 5 minutes on large platforms (`spaceRankingCacheSeconds`).
 - **Interactions** tab: private messages (module Mail), reported content by reason and reports open (module Reported Content), friendships. A module not installed, disabled or unreadable is explained on the tab and in the export notes, never an error and never a zero; the other figures go on.
