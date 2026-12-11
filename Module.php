@@ -6,7 +6,9 @@
 
 namespace humhub\modules\communityInsights;
 
-use humhub\modules\communityInsights\jobs\BackfillJob;
+use humhub\modules\communityInsights\permissions\ViewSpaceInsights;
+use humhub\modules\communityInsights\services\Backfill;
+use humhub\modules\space\models\Space;
 use Throwable;
 use Yii;
 use yii\helpers\Url;
@@ -19,6 +21,7 @@ use yii\helpers\Url;
  * - activeMinutes: a user with a request in the last N minutes counts as active
  * - sampleRetentionDays: days the samples are kept (the daily figures are kept for good)
  * - csvDelimiter: field separator of the CSV export
+ * - recordDevices: note the devices and browsers of the signed-in users (1, default) or not (0)
  *
  * State (module settings too, never shown in the form):
  * - firstDay: day the module started recording; days before are rebuilt
@@ -26,6 +29,8 @@ use yii\helpers\Url;
  * - lastActiveDaysAt: unix time the active users were last recorded (every cron run)
  * - lastSnapshotAt: unix time of the last daily snapshot
  * - backfillAt: unix time the history was last rebuilt
+ * - backfillQueuedAt, backfillStartedAt, backfillFailedAt, backfillAgain: state of the rebuild (see Backfill)
+ * - devicesSince: first day with devices recorded (see Devices)
  * - sessionTimeout: session timeout of the web application, read on the module page
  * - sessionHandler: class of the session component of the web application
  *
@@ -51,6 +56,19 @@ class Module extends \humhub\components\Module
      * later ($catchUpDays). Only the daily counts are kept longer.
      */
     public int $activeDayRetentionDays = 62;
+
+    /**
+     * Days the kinds of device of each user are kept: the tables of the
+     * last 30 days need them, plus a margin for the daily run. Only the
+     * daily counts are kept longer.
+     */
+    public int $deviceDayRetentionDays = 35;
+
+    /**
+     * Seconds the activity by space (Spaces tab) is kept in the cache of
+     * HumHub before it is read again; 0 reads it at every page.
+     */
+    public int $spaceRankingCacheSeconds = 300;
 
     /**
      * Days the daily run goes back to fill days it missed (cron jobs not
@@ -146,7 +164,7 @@ class Module extends \humhub\components\Module
         if ($result !== false) {
             try {
                 $this->startRecording();
-                Yii::$app->queue->push(new BackfillJob());
+                Backfill::queue($this, false);
             } catch (Throwable $e) {
                 Yii::error($e, 'community-insights');
             }
@@ -161,6 +179,16 @@ class Module extends \humhub\components\Module
     public function getDescription()
     {
         return Yii::t('CommunityInsightsModule.base', 'Statistics of the community over time: users online, active users, users, spaces, content and files, with export.');
+    }
+
+    /**
+     * The statistics of a space, set in the permissions of each space.
+     *
+     * @inheritdoc
+     */
+    public function getPermissions($contentContainer = null)
+    {
+        return $contentContainer instanceof Space ? [new ViewSpaceInsights()] : [];
     }
 
     /**

@@ -10,13 +10,19 @@ of the spaces, the queue, the logs. It keeps no history, and the users
 online exist only as sessions that are overwritten at every request. An
 administrator cannot answer simple questions: is the community growing?
 How many people really use it every day? When are they online? Which
-content and which files take the space?
+content and which files take the space? Which spaces are alive? Do the
+members use a phone or a computer?
 
 ## Features
 
 - **Users online every few minutes** (5 to 60, configurable): users with a
   valid session, users active in the last minutes, guests. Last 24 hours,
   daily peak and average, and the average by weekday and hour.
+- **Devices and browsers**: the signed-in users per day by device
+  (computer, smartphone, tablet) and by access (browser or HumHub app),
+  the two together, and the browsers and systems of the last 30 days. Recorded once a day per user as categories only (no
+  user agent, no IP address), kept per user for 35 days, and it can be
+  switched off.
 - **Daily, weekly and monthly active users** and their ratio
   (*stickiness*), counted without counting anybody twice.
 - **Engagement**: who writes, not only who reads. Authors per day, week
@@ -26,8 +32,16 @@ content and which files take the space?
   community writes.
 - **Signals** on the Overview: the figures of the last 90 days read as
   traffic lights (red, yellow, green), each with what to look at.
+- **Statistics of each space**: the activity of every space on the
+  Spaces tab, and in each space a page for its administrators (members,
+  new members, content, comments, likes and authors over time), with its
+  own permission.
+- **Interactions**: private messages (module Mail), reported content
+  (module Reported Content) and friendships, when they are there; a module
+  missing or disabled is explained on the tab and never breaks anything.
 - **Users**: total, new users, by status (enabled, disabled, waiting for
-  approval, deleted), accounts that never signed in.
+  approval, deleted), accounts that never signed in, by language and by
+  time zone.
 - **Spaces**: total, new spaces, by status and visibility.
 - **Content of every type** (posts, wiki pages, events, polls... also of
   modules installed later), new content, comments and likes.
@@ -43,8 +57,10 @@ content and which files take the space?
 - **Charts without third-party libraries**, with tooltips, keyboard
   navigation, a data table next to each chart, colors checked for color
   vision deficiencies, light and dark theme.
-- **Privacy by design**: only aggregated figures are stored and shown;
-  nobody is listed by name.
+- **Privacy by design**: only aggregated figures are shown and exported;
+  nobody is listed by name. The per-user rows needed to count without
+  counting anybody twice (active days, devices) are deleted after some
+  weeks; no IP address and no user agent is stored.
 - **Access for community managers**: the figures need the permission
   *See admin information*, the settings the permission *Manage modules*.
 - Console commands for status, sample, daily run, rebuild and export.

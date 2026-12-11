@@ -52,6 +52,24 @@ class Metrics
     public const COHORT_SIZE = 'cohort.size';
     public const COHORT_ACTIVE = 'cohort.active';
 
+    // Interactions: from other modules, when they are installed (see Interactions).
+    public const MESSAGES_NEW = 'messages.new';
+    public const MESSAGES_SENDERS = 'messages.senders';
+    public const MESSAGES_CONVERSATIONS = 'messages.conversations';
+    public const REPORTS_NEW = 'reports.new';
+    public const REPORTS_OPEN = 'reports.open';
+    public const FRIENDSHIPS_NEW = 'friendships.new';
+
+    // Devices: from the requests of the signed-in users (see Devices).
+    public const DEVICES_TYPE = 'devices.type';
+    public const DEVICES_ACCESS = 'devices.access';
+    public const DEVICES_BROWSER = 'devices.browser';
+    public const DEVICES_OS = 'devices.os';
+
+    // Profiles: the state at the daily run.
+    public const USERS_LANGUAGE = 'users.language';
+    public const USERS_TIMEZONE = 'users.timezone';
+
     // Activity: from the samples of the sessions.
     public const ACTIVE_DAY = 'active.day';
     public const ACTIVE_WEEK = 'active.week';
@@ -106,6 +124,9 @@ class Metrics
             self::ONLINE_MAX, self::ONLINE_ACTIVE_MAX, self::ONLINE_GUESTS_MAX => self::AGG_MAX,
             self::ONLINE_AVG, self::ACTIVE_DAY, self::AUTHORS_DAY => self::AGG_AVG,
             self::USERS_REACTIVATED => self::AGG_SUM,
+            self::MESSAGES_NEW, self::MESSAGES_CONVERSATIONS, self::REPORTS_NEW, self::FRIENDSHIPS_NEW => self::AGG_SUM,
+            self::MESSAGES_SENDERS => self::AGG_AVG,
+            self::DEVICES_TYPE, self::DEVICES_ACCESS, self::DEVICES_BROWSER, self::DEVICES_OS => self::AGG_AVG,
             default => self::AGG_LAST,
         };
     }
@@ -170,6 +191,18 @@ class Metrics
             self::USERS_REACTIVATED => Yii::t('CommunityInsightsModule.base', 'Users back after a month'),
             self::COHORT_SIZE => Yii::t('CommunityInsightsModule.base', 'Users of the cohort'),
             self::COHORT_ACTIVE => Yii::t('CommunityInsightsModule.base', 'Cohort active in the last 30 days (%)'),
+            self::MESSAGES_NEW => Yii::t('CommunityInsightsModule.base', 'Private messages sent'),
+            self::MESSAGES_SENDERS => Yii::t('CommunityInsightsModule.base', 'Users who sent messages per day'),
+            self::MESSAGES_CONVERSATIONS => Yii::t('CommunityInsightsModule.base', 'New conversations'),
+            self::REPORTS_NEW => Yii::t('CommunityInsightsModule.base', 'New reports'),
+            self::REPORTS_OPEN => Yii::t('CommunityInsightsModule.base', 'Reports open'),
+            self::FRIENDSHIPS_NEW => Yii::t('CommunityInsightsModule.base', 'New friendships'),
+            self::DEVICES_TYPE => Yii::t('CommunityInsightsModule.base', 'Users per day by device'),
+            self::DEVICES_ACCESS => Yii::t('CommunityInsightsModule.base', 'Users per day by access'),
+            self::DEVICES_BROWSER => Yii::t('CommunityInsightsModule.base', 'Users per day by browser'),
+            self::DEVICES_OS => Yii::t('CommunityInsightsModule.base', 'Users per day by system'),
+            self::USERS_LANGUAGE => Yii::t('CommunityInsightsModule.base', 'Users by language'),
+            self::USERS_TIMEZONE => Yii::t('CommunityInsightsModule.base', 'Users by time zone'),
             default => $metric,
         };
     }
@@ -199,10 +232,47 @@ class Metrics
                 'public' => Yii::t('CommunityInsightsModule.base', 'Public'),
                 default => $dimension,
             },
+            self::REPORTS_NEW => match ($dimension) {
+                'wrong_space' => Yii::t('CommunityInsightsModule.base', 'Wrong space'),
+                'offensive' => Yii::t('CommunityInsightsModule.base', 'Offensive'),
+                'spam' => Yii::t('CommunityInsightsModule.base', 'Spam'),
+                'misleading' => Yii::t('CommunityInsightsModule.base', 'Misleading'),
+                'filter' => Yii::t('CommunityInsightsModule.base', 'Profanity filter'),
+                default => Yii::t('CommunityInsightsModule.base', 'Other'),
+            },
+            self::DEVICES_TYPE => Devices::label('device', $dimension),
+            self::DEVICES_ACCESS => Devices::label('access', $dimension),
+            self::DEVICES_BROWSER => Devices::label('browser', $dimension),
+            self::DEVICES_OS => Devices::label('os', $dimension),
+            self::USERS_LANGUAGE => self::languageLabel($dimension),
+            self::USERS_TIMEZONE => match (true) {
+                $dimension === 'default' => Yii::t('CommunityInsightsModule.base', 'Time zone of the platform ({timeZone})', ['timeZone' => (string)(Yii::$app->settings->get('defaultTimeZone') ?: Yii::$app->timeZone)]),
+                in_array($dimension, \DateTimeZone::listIdentifiers(\DateTimeZone::ALL_WITH_BC), true) => $dimension,
+                default => Yii::t('CommunityInsightsModule.base', '{code} (unknown)', ['code' => $dimension]),
+            },
             self::CONTENT_TOTAL, self::CONTENT_NEW => self::contentTypeLabel($dimension),
             self::FILES_COUNT, self::FILES_SIZE, self::FILES_NEW, self::FILES_NEW_SIZE => FileCategory::label($dimension),
             default => $dimension,
         };
+    }
+
+    /**
+     * Name of a language of HumHub ("Italiano"); "default" is the language
+     * of the platform, for users who never chose one.
+     */
+    public static function languageLabel(string $code, bool $allowDefault = true): string
+    {
+        if ($code === 'default' && $allowDefault) {
+            return Yii::t('CommunityInsightsModule.base', 'Language of the platform ({language})', ['language' => self::languageLabel(
+                (string)(Yii::$app->settings->get('defaultLanguage') ?: Yii::$app->sourceLanguage ?: 'en-US'), false)]);
+        }
+        $languages = Yii::$app->params['availableLanguages'] ?? [];
+        if (is_array($languages) && isset($languages[$code])) {
+            return (string)$languages[$code];
+        }
+
+        // A language HumHub no longer offers: its code, marked as such.
+        return Yii::t('CommunityInsightsModule.base', '{code} (not available)', ['code' => $code]);
     }
 
     /**

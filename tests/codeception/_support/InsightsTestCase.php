@@ -8,6 +8,7 @@ namespace communityInsights;
 
 use humhub\modules\communityInsights\models\ActiveDay;
 use humhub\modules\communityInsights\models\DailyValue;
+use humhub\modules\communityInsights\models\DeviceDay;
 use humhub\modules\communityInsights\models\Sample;
 use humhub\modules\communityInsights\Module;
 use tests\codeception\_support\HumHubDbTestCase;
@@ -25,7 +26,8 @@ abstract class InsightsTestCase extends HumHubDbTestCase
 
     /** Every setting of the module, reset after each test. */
     private const SETTINGS = ['sampleInterval', 'activeMinutes', 'sampleRetentionDays', 'csvDelimiter', 'firstDay', 'lastSampleAt',
-        'lastActiveDaysAt', 'lastSnapshotAt', 'lastCompletedDay', 'backfillAt', 'sessionTimeout', 'sessionHandler'];
+        'lastActiveDaysAt', 'lastSnapshotAt', 'lastCompletedDay', 'backfillAt', 'sessionTimeout', 'sessionHandler',
+        'backfillQueuedAt', 'backfillStartedAt', 'backfillFailedAt', 'backfillAgain', 'recordDevices', 'devicesSince'];
 
     protected function _before()
     {
@@ -34,10 +36,13 @@ abstract class InsightsTestCase extends HumHubDbTestCase
             $this->module()->settings->delete($name);
         }
         $this->module()->settings->set('sessionTimeout', self::TIMEOUT);
+        // The tests change the data and read it back at once.
+        $this->module()->spaceRankingCacheSeconds = 0;
         // The tables of the module are not part of the HumHub fixtures.
         Sample::deleteAll();
         DailyValue::deleteAll();
         ActiveDay::deleteAll();
+        DeviceDay::deleteAll();
         Yii::$app->db->createCommand()->delete('user_http_session')->execute();
     }
 

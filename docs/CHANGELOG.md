@@ -1,12 +1,20 @@
 Changelog
 =========
 
-1.1.0 (December 6, 2026)
-------------------------
+1.1.2 (December 11, 2026)
+-------------------------
+Replaces 1.1.0, withdrawn before its publication on the Marketplace: everything of 1.1.0 is here.
+
+- **Statistics of each space**: the Spaces tab lists the activity of every space in the period (members, new members, content, comments, likes, authors); each space has its own statistics page (menu of the space → Statistics) for its owner and administrators, with the new permission *See the statistics of the space*. The members over time are shown as *Current members, by the day they joined* (who left is not kept by HumHub, so the line never goes down); the activity by space is kept in the cache for 5 minutes on large platforms (`spaceRankingCacheSeconds`).
+- **Interactions** tab: private messages (module Mail), reported content by reason and reports open (module Reported Content), friendships. A module not installed, disabled or unreadable is explained on the tab and in the export notes, never an error and never a zero; the other figures go on.
+- **Devices and browsers** (Online tab): signed-in users per day by device (computer, smartphone, tablet) and by access (browser or HumHub app, independent of the device), and users by device, access, device and access together, browser and system in the last 30 days. Noted once a day per user as categories only (no user agent, no IP address), kept per user for 35 days, never rebuilt; unknown values are shown as *Other or unknown*; a setting switches the recording off. New table `community_insights_device_day`.
+- **Languages and time zones** of the users (Users tab and export), with the defaults of the platform and unknown values marked as such.
+- Every new part degrades to a note on its tab when its data cannot be read, and never stops a request, the daily run or the page.
+- **Rebuild of the history** safe against repeated requests: never queued twice, a request during a rebuild makes it start over once at its end (data imported in the meantime is included), the button is disabled while it waits or runs, the state is in the Status table, a failure is shown as a warning.
 - **Retention of the cohorts** (Engagement tab and export): for each of the 12 most recent cohorts, the share active in the 30 days up to the end of each month after the registration (+0 to +12).
 - **Concentration, content only**: the concentration chart shows a second line, the share of the top 10 authors counting only content (posts, wiki pages...), without comments.
 - Authors are counted only from published content: drafts, scheduled and deleted content do not make an author.
-- The note under the charts says the day the recording started, and the export notes have a *Recording since* row; a module enabled before 1.1.0 takes it from its oldest measured day.
+- The note under the charts says the day the recording started, and the export notes have a *Recording since* row; a module enabled before this version takes it from its oldest measured day.
 - Excel export: text cells are written as text, so labels like `+0` are not read as numbers.
 - Documentation: the small-community caveat of the concentration, the two concentration lines, the retention table.
 

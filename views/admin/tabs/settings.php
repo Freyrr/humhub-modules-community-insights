@@ -8,6 +8,7 @@ use humhub\components\View;
 use humhub\helpers\Html;
 use humhub\modules\communityInsights\models\ConfigureForm;
 use humhub\modules\communityInsights\Module;
+use humhub\modules\communityInsights\services\Backfill;
 use humhub\widgets\form\ActiveForm;
 
 /* @var $this View */
@@ -19,6 +20,8 @@ $unit = static fn(string $unit) => ['inputTemplate' => '<div class="input-group"
 $formatter = Yii::$app->formatter;
 $time = static fn($value) => (int)$value > 0 ? $formatter->asDatetime((int)$value, 'short') : Yii::t('CommunityInsightsModule.base', 'never');
 $settings = $module->settings;
+$rebuild = Backfill::state($module);
+$rebuildBusy = in_array($rebuild['state'], [Backfill::STATE_QUEUED, Backfill::STATE_RUNNING], true);
 ?>
 <?php $form = ActiveForm::begin(['acknowledge' => true, 'id' => 'community-insights-settings']) ?>
 <?= $form->field($model, 'sampleInterval')->dropDownList(ConfigureForm::sampleIntervalOptions(), ['style' => 'max-width: 14em;']) ?>
@@ -28,6 +31,7 @@ $settings = $module->settings;
     'max' => Module::MAX_SAMPLE_RETENTION_DAYS,
 ]) ?>
 <?= $form->field($model, 'csvDelimiter')->dropDownList(ConfigureForm::csvDelimiterOptions(), ['style' => 'max-width: 14em;']) ?>
+<?= $form->field($model, 'recordDevices')->checkbox() ?>
 <?= Html::saveButton() ?>
 <?php ActiveForm::end() ?>
 
@@ -50,6 +54,16 @@ $settings = $module->settings;
         <th scope="row"><?= Yii::t('CommunityInsightsModule.base', 'History rebuilt') ?></th>
         <td><?= $time($settings->getUncached('backfillAt')) ?></td>
     </tr>
+    <?php if ($rebuild['state'] !== Backfill::STATE_IDLE): ?>
+    <tr>
+        <th scope="row"><?= Yii::t('CommunityInsightsModule.base', 'Rebuild of the history') ?></th>
+        <td id="community-insights-rebuild-state"><?= match ($rebuild['state']) {
+            Backfill::STATE_QUEUED => Yii::t('CommunityInsightsModule.base', 'waiting in the queue since {date}', ['date' => $time($rebuild['since'])]),
+            Backfill::STATE_RUNNING => Yii::t('CommunityInsightsModule.base', 'running since {date}', ['date' => $time($rebuild['since'])]),
+            default => Yii::t('CommunityInsightsModule.base', 'failed on {date}: the error was logged', ['date' => $time($rebuild['since'])]),
+        } ?></td>
+    </tr>
+    <?php endif ?>
     <tr>
         <th scope="row"><?= Yii::t('CommunityInsightsModule.base', 'Session timeout of HumHub') ?></th>
         <td><?= Yii::t('CommunityInsightsModule.base', '{minutes} minutes', ['minutes' => (int)round($module->getSessionTimeout() / 60)]) ?></td>
@@ -65,5 +79,13 @@ $settings = $module->settings;
     <?= Yii::t('CommunityInsightsModule.base', 'Disabling the module deletes the history it recorded, like every HumHub module: export it first (Export, all tabs, since the start).') ?>
 </p>
 <?= Html::beginForm(['rebuild'], 'post') ?>
-<?= Html::submitButton(Yii::t('CommunityInsightsModule.base', 'Rebuild the history'), ['class' => 'btn btn-light', 'id' => 'community-insights-rebuild']) ?>
+<?= Html::submitButton($rebuildBusy
+    ? Yii::t('CommunityInsightsModule.base', 'Rebuild in progress...')
+    : Yii::t('CommunityInsightsModule.base', 'Rebuild the history'), [
+    'class' => 'btn btn-light',
+    'id' => 'community-insights-rebuild',
+    'disabled' => $rebuildBusy,
+    // One request per click: the page reloads after it.
+    'data-ui-loader' => '',
+]) ?>
 <?= Html::endForm() ?>

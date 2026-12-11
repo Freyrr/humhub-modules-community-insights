@@ -26,6 +26,11 @@ class ExporterTest extends InsightsTestCase
 
         foreach (Report::TABS as $tab) {
             $data = $report->tab($tab);
+            if ($tab === Report::TAB_INTERACTIONS) {
+                // No mail, reportcontent or friendships on the test platform: only the reasons.
+                $this->assertNotEmpty($data['alerts'], $tab);
+                continue;
+            }
             $this->assertNotEmpty($data['kpis'], $tab);
             $this->assertNotEmpty($data['charts'], $tab);
             foreach ($data['charts'] as $chart) {

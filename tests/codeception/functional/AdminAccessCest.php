@@ -35,7 +35,8 @@ class AdminAccessCest
         $I->see('1,234');
         foreach (['users' => 'Users by status', 'online' => 'Average users online by weekday and hour',
                      'engagement' => 'Cohorts by month of registration',
-                     'content' => 'Content by type', 'files' => 'Files by type', 'spaces' => 'Spaces by visibility'] as $tab => $text) {
+                     'content' => 'Content by type', 'interactions' => 'not recorded', 'files' => 'Files by type',
+                     'spaces' => 'Spaces by visibility'] as $tab => $text) {
             $I->amOnRoute('/community-insights/admin', ['tab' => $tab, 'range' => '1y']);
             $I->see($text);
         }

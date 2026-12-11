@@ -93,7 +93,7 @@ class InsightsController extends Controller
     {
         $result = (new Backfill($this->getModule()))->run($this->replace);
         if ($result === null) {
-            $this->stdout('Another rebuild is in progress.' . PHP_EOL);
+            $this->stdout('Another rebuild is in progress: it will start over at its end, to include the latest data.' . PHP_EOL);
             return ExitCode::OK;
         }
         foreach ($result as $name => $value) {

@@ -34,11 +34,15 @@ class Report
     public const TAB_FILES = 'files';
     public const TAB_SPACES = 'spaces';
     public const TAB_ENGAGEMENT = 'engagement';
-    public const TABS = [self::TAB_OVERVIEW, self::TAB_ENGAGEMENT, self::TAB_USERS, self::TAB_ONLINE, self::TAB_CONTENT, self::TAB_FILES, self::TAB_SPACES];
+    public const TAB_INTERACTIONS = 'interactions';
+    public const TABS = [self::TAB_OVERVIEW, self::TAB_ENGAGEMENT, self::TAB_USERS, self::TAB_ONLINE, self::TAB_CONTENT, self::TAB_INTERACTIONS,
+        self::TAB_FILES, self::TAB_SPACES];
 
     public readonly Series $series;
     private Module $module;
     private ?int $now;
+    /** @var array<string, array<string, int>>|null enabled users by language and time zone, read once per page */
+    private ?array $profiles = null;
 
     public function __construct(string $range = Series::RANGE_30D, ?Module $module = null, ?int $now = null)
     {
@@ -55,6 +59,7 @@ class Report
             self::TAB_USERS => Yii::t('CommunityInsightsModule.base', 'Users'),
             self::TAB_ONLINE => Yii::t('CommunityInsightsModule.base', 'Online'),
             self::TAB_CONTENT => Yii::t('CommunityInsightsModule.base', 'Content'),
+            self::TAB_INTERACTIONS => Yii::t('CommunityInsightsModule.base', 'Interactions'),
             self::TAB_FILES => Yii::t('CommunityInsightsModule.base', 'Files'),
             self::TAB_SPACES => Yii::t('CommunityInsightsModule.base', 'Spaces'),
         ];
@@ -72,6 +77,7 @@ class Report
             self::TAB_FILES => $this->files(),
             self::TAB_SPACES => $this->spaces(),
             self::TAB_ENGAGEMENT => $this->engagement(),
+            self::TAB_INTERACTIONS => $this->interactions(),
             default => $this->overview(),
         };
         // Where the measured values start: everything before is either
@@ -142,6 +148,8 @@ class Report
             'tables' => [
                 $this->table('users-status', Metrics::label(Metrics::USERS_STATUS),
                     [Yii::t('CommunityInsightsModule.base', 'Status'), Yii::t('CommunityInsightsModule.base', 'Users')], ['text', 'count'], $rows),
+                $this->profileTable('users-language', Metrics::USERS_LANGUAGE, Yii::t('CommunityInsightsModule.base', 'Language')),
+                $this->profileTable('users-timezone', Metrics::USERS_TIMEZONE, Yii::t('CommunityInsightsModule.base', 'Time zone')),
             ],
         ];
     }
@@ -297,6 +305,7 @@ class Report
     private function online(): array
     {
         $s = $this->series;
+        $devices = $this->devices();
         $now = $this->liveCounts();
         $peak = $s->sum(Metrics::ONLINE_MAX)['values'];
         $peak = array_filter($peak, 'is_int');
@@ -316,10 +325,143 @@ class Report
                 $this->chart('online-daily', Yii::t('CommunityInsightsModule.base', 'Users online per day'), 'line', [
                     $this->one(Metrics::ONLINE_MAX), $this->one(Metrics::ONLINE_AVG), $this->one(Metrics::ONLINE_ACTIVE_MAX),
                 ]),
+                ...$devices['charts'],
             ],
-            'tables' => [],
+            'tables' => $devices['tables'],
             'heatmap' => $this->heatmap(),
+            'alerts' => $devices['alerts'],
         ];
+    }
+
+    /**
+     * Devices, browsers and systems of the signed-in users: the users per
+     * day by device over the period, and the last 30 days per category.
+     *
+     * @return array{charts: array, tables: array, alerts: array}
+     */
+    private function devices(): array
+    {
+        try {
+            return $this->readDevices();
+        } catch (\Throwable $e) {
+            Yii::error($e, 'community-insights');
+
+            return ['charts' => [], 'tables' => [], 'alerts' => [['level' => 'warning', 'text' => Yii::t('CommunityInsightsModule.base',
+                'Devices and browsers cannot be read now: the error was logged. The other figures are not affected.')]]];
+        }
+    }
+
+    /**
+     * @return array{charts: array, tables: array, alerts: array}
+     */
+    private function readDevices(): array
+    {
+        $devices = new Devices($this->module);
+        $since = $devices->since();
+        $alerts = [];
+        if (!$devices->isEnabled()) {
+            $alerts[] = ['level' => 'info', 'text' => Yii::t('CommunityInsightsModule.base',
+                'Devices and browsers: not recorded, switched off in the settings of the module.')];
+        }
+        if ($since === null) {
+            return ['charts' => [], 'tables' => [], 'alerts' => $alerts];
+        }
+        $note = Yii::t('CommunityInsightsModule.base', 'Signed-in users, recorded since {date}. A user with two devices on the same day counts in both. Per week or month: the average per day.',
+            ['date' => Yii::$app->formatter->asDate($since, 'medium')]);
+        $charts = [];
+        foreach ([['devices-type', Metrics::DEVICES_TYPE, 'device', Devices::DEVICES], ['devices-access', Metrics::DEVICES_ACCESS, 'access', Devices::ACCESSES]] as [$id, $metric, $kind, $values]) {
+            // Only the categories seen in the period: no empty series.
+            $series = [];
+            foreach ($values as $value) {
+                $one = $this->one($metric, [$value], Devices::label($kind, $value), $value);
+                if (array_filter($one['values'] ?? [], 'is_int') !== []) {
+                    $series[] = $one;
+                }
+            }
+            if ($series === []) {
+                $series[] = $this->one($metric, [$values[0]], Devices::label($kind, $values[0]), $values[0]);
+            }
+            $chart = $this->chart($id, Metrics::label($metric), 'column', $series, true);
+            $chart['note'] = $note;
+            $charts[] = $chart;
+        }
+
+        $last = $devices->lastDays($this->series->lastComplete);
+        $table = function (string $id, string $title, string $kind, array $counts) use ($last): array {
+            $rows = [];
+            foreach ($counts as $value => $users) {
+                $rows[] = [Devices::label($kind, (string)$value), $users, $last['users'] > 0 ? round($users / $last['users'] * 100, 1) : null];
+            }
+            $table = $this->table($id, $title, [
+                $title,
+                Yii::t('CommunityInsightsModule.base', 'Users'),
+                Yii::t('CommunityInsightsModule.base', 'Share of the users (%)'),
+            ], ['text', 'count', 'decimal'], $rows);
+            $table['note'] = Yii::t('CommunityInsightsModule.base', 'Signed-in users of the last 30 days ({users}), each counted once per line: the shares can add up to more than 100%.',
+                ['users' => Yii::$app->formatter->asInteger($last['users'])]);
+
+            return $table;
+        };
+
+        // Device by access: how each kind of device reaches the platform.
+        $crossRows = [];
+        foreach ($last['device'] as $device => $users) {
+            $browser = $last['cross'][$device]['browser'] ?? 0;
+            $app = $last['cross'][$device]['app'] ?? 0;
+            // The share is of the users of the device, who may have used both.
+            $crossRows[] = [Devices::label('device', (string)$device), $browser, $app, $users > 0 ? round($app / $users * 100, 1) : null];
+        }
+        $cross = $this->table('devices-cross', Yii::t('CommunityInsightsModule.base', 'Device and access'), [
+            Yii::t('CommunityInsightsModule.base', 'Device'),
+            Yii::t('CommunityInsightsModule.base', 'With a browser'),
+            Yii::t('CommunityInsightsModule.base', 'With the HumHub app'),
+            Yii::t('CommunityInsightsModule.base', 'Share with the app (%)'),
+        ], ['text', 'count', 'count', 'decimal'], $crossRows);
+        $cross['note'] = Yii::t('CommunityInsightsModule.base', 'Signed-in users of the last 30 days by device, split by the way they came: a browser or the HumHub app. A user who used both on the same device counts in both columns. The share is of all the users of the device.');
+
+        return [
+            'charts' => $charts,
+            'tables' => [
+                $table('devices-device', Yii::t('CommunityInsightsModule.base', 'Device'), 'device', $last['device']),
+                $table('devices-access', Yii::t('CommunityInsightsModule.base', 'Access'), 'access', $last['access']),
+                $cross,
+                $table('devices-browser', Yii::t('CommunityInsightsModule.base', 'Browser'), 'browser', $last['browser']),
+                $table('devices-os', Yii::t('CommunityInsightsModule.base', 'System'), 'os', $last['os']),
+            ],
+            'alerts' => $alerts,
+        ];
+    }
+
+    /**
+     * Enabled users by a dimension of their profile, read now, the most
+     * frequent first.
+     */
+    private function profileTable(string $id, string $metric, string $column): array
+    {
+        try {
+            $this->profiles ??= Collector::profiles();
+        } catch (\Throwable $e) {
+            Yii::error($e, 'community-insights');
+            $this->profiles = [];
+        }
+        $rows = [];
+        $total = 0;
+        foreach ($this->profiles[$metric] ?? [] as $dimension => $value) {
+            $rows[] = [Metrics::dimensionLabel($metric, (string)$dimension), $value];
+            $total += $value;
+        }
+        usort($rows, static fn(array $a, array $b) => $b[1] <=> $a[1]);
+        foreach ($rows as $i => $row) {
+            $rows[$i][] = $total > 0 ? round($row[1] / $total * 100, 1) : null;
+        }
+        $table = $this->table($id, Metrics::label($metric), [
+            $column,
+            Yii::t('CommunityInsightsModule.base', 'Users'),
+            Yii::t('CommunityInsightsModule.base', 'Share of the users (%)'),
+        ], ['text', 'count', 'decimal'], $rows);
+        $table['note'] = Yii::t('CommunityInsightsModule.base', 'Enabled users, from their profile now.');
+
+        return $table;
     }
 
     private function content(): array
@@ -360,6 +502,54 @@ class Report
                     Yii::t('CommunityInsightsModule.base', 'New in the period'),
                 ], ['text', 'count', 'count'], $rows),
             ],
+        ];
+    }
+
+    /**
+     * Private messages, reports and friendships, each only when its module
+     * is there: the others are listed in 'alerts' with the reason.
+     */
+    private function interactions(): array
+    {
+        $s = $this->series;
+        $interactions = new Interactions($this->module);
+        $period = Series::rangeLabels()[$s->range];
+        $kpis = [];
+        $charts = [];
+        if ($interactions->isActive(Interactions::SOURCE_MESSAGES)) {
+            $kpis[] = $this->kpi(Metrics::label(Metrics::MESSAGES_NEW), $s->total(Metrics::MESSAGES_NEW), $period);
+            $kpis[] = $this->kpi(Metrics::label(Metrics::MESSAGES_CONVERSATIONS), $s->total(Metrics::MESSAGES_CONVERSATIONS), $period);
+            $charts[] = $this->chart('messages', Interactions::label(Interactions::SOURCE_MESSAGES), 'line', [
+                $this->one(Metrics::MESSAGES_NEW), $this->one(Metrics::MESSAGES_CONVERSATIONS),
+            ]);
+            $senders = $this->chart('messages-senders', Metrics::label(Metrics::MESSAGES_SENDERS), 'line', [$this->one(Metrics::MESSAGES_SENDERS)]);
+            if ($s->step !== Series::STEP_DAY) {
+                $senders['note'] = Yii::t('CommunityInsightsModule.base', 'Per week or month: the average per day.');
+            }
+            $charts[] = $senders;
+        }
+        if ($interactions->isActive(Interactions::SOURCE_REPORTS)) {
+            $kpis[] = $this->kpi(Metrics::label(Metrics::REPORTS_NEW), $s->total(Metrics::REPORTS_NEW), $period);
+            $kpis[] = $this->kpi(Metrics::label(Metrics::REPORTS_OPEN), $s->latest(Metrics::REPORTS_OPEN),
+                Yii::t('CommunityInsightsModule.base', 'Not handled yet by an administrator'));
+            $reasons = array_merge(array_values(Interactions::REPORT_REASONS), ['other']);
+            $chart = $this->chart('reports', Yii::t('CommunityInsightsModule.base', 'New reports by reason'), 'column',
+                array_map(fn(string $reason) => $this->one(Metrics::REPORTS_NEW, [$reason], Metrics::dimensionLabel(Metrics::REPORTS_NEW, $reason), $reason),
+                    $reasons), true);
+            $chart['note'] = Yii::t('CommunityInsightsModule.base', 'A report is deleted when an administrator handles it: before the recording, only the reports still open are counted.');
+            $charts[] = $chart;
+            $charts[] = $this->chart('reports-open', Metrics::label(Metrics::REPORTS_OPEN), 'line', [$this->one(Metrics::REPORTS_OPEN)]);
+        }
+        if ($interactions->isActive(Interactions::SOURCE_FRIENDSHIPS)) {
+            $kpis[] = $this->kpi(Metrics::label(Metrics::FRIENDSHIPS_NEW), $s->total(Metrics::FRIENDSHIPS_NEW), $period);
+            $charts[] = $this->chart('friendships', Metrics::label(Metrics::FRIENDSHIPS_NEW), 'column', [$this->one(Metrics::FRIENDSHIPS_NEW)]);
+        }
+
+        return [
+            'kpis' => $kpis,
+            'charts' => $charts,
+            'tables' => [],
+            'alerts' => $interactions->alerts(),
         ];
     }
 
@@ -434,6 +624,7 @@ class Report
                 $this->chart('spaces-new', Metrics::label(Metrics::SPACES_NEW), 'column', [$this->one(Metrics::SPACES_NEW)]),
             ],
             'tables' => [
+                $this->spaceActivity(),
                 $this->table('spaces-status', Metrics::label(Metrics::SPACES_STATUS),
                     [Yii::t('CommunityInsightsModule.base', 'Status'), Yii::t('CommunityInsightsModule.base', 'Spaces')], ['text', 'count'],
                     $rows($s->get(Metrics::SPACES_STATUS, array_values(Metrics::SPACE_STATUSES)), Metrics::SPACES_STATUS)),
@@ -442,6 +633,36 @@ class Report
                     $rows($s->get(Metrics::SPACES_VISIBILITY, array_values(Metrics::SPACE_VISIBILITIES)), Metrics::SPACES_VISIBILITY)),
             ],
         ];
+    }
+
+    /**
+     * Members and activity of each space in the period, the most active
+     * first; the name opens the statistics of the space.
+     */
+    private function spaceActivity(): array
+    {
+        $stats = new SpaceStats($this->series);
+        $ranking = $stats->ranking();
+        $table = $this->table('spaces-activity', Yii::t('CommunityInsightsModule.base', 'Activity by space'), [
+            Yii::t('CommunityInsightsModule.base', 'Space'),
+            Yii::t('CommunityInsightsModule.base', 'Members'),
+            Yii::t('CommunityInsightsModule.base', 'New members'),
+            Metrics::label(Metrics::CONTENT_NEW),
+            Metrics::label(Metrics::COMMENTS_NEW),
+            Metrics::label(Metrics::LIKES_NEW),
+            Yii::t('CommunityInsightsModule.base', 'Authors'),
+        ], ['text', 'count', 'count', 'count', 'count', 'count', 'count'], $ranking['rows']);
+        $table['links'] = $ranking['links'];
+        $table['note'] = Yii::t('CommunityInsightsModule.base', 'In the period, from what exists now (deleted content and members who left are not counted). Authors: users who wrote, commented or liked, each once.');
+        if ($ranking['total'] > count($ranking['rows'])) {
+            $table['note'] .= ' ' . Yii::t('CommunityInsightsModule.base', 'The {count} most active of {total} spaces.', ['count' => count($ranking['rows']), 'total' => $ranking['total']]);
+        }
+        $minutes = (int)ceil($stats->cacheSeconds() / 60);
+        if ($minutes > 0) {
+            $table['note'] .= ' ' . Yii::t('CommunityInsightsModule.base', 'Read again every {minutes} minutes.', ['minutes' => $minutes]);
+        }
+
+        return $table;
     }
 
     /**

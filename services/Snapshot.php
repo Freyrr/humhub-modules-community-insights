@@ -77,6 +77,7 @@ class Snapshot
             $flows = $collector->flows($from, $yesterday);
             $engagement = new Engagement();
             $who = $engagement->compute($from, $yesterday);
+            $devices = new Devices($this->module);
             for ($day = $from; $day <= $yesterday; $day = date('Y-m-d', strtotime($day . ' +1 day'))) {
                 // What was created is counted from what still exists. Right
                 // after the day it is a measure; days the run missed are
@@ -96,6 +97,13 @@ class Snapshot
                 if ($activity !== []) {
                     DailyStore::put($day, $this->measuredOnly($day, $engagement));
                 }
+                // Devices: only the days with rows (recording switched on).
+                // An error here is logged and leaves the other figures alone.
+                try {
+                    DailyStore::put($day, $devices->daily($day));
+                } catch (\Throwable $e) {
+                    Yii::error($e, 'community-insights');
+                }
                 $completed++;
             }
             $this->module->settings->set('lastCompletedDay', $yesterday);
@@ -109,6 +117,7 @@ class Snapshot
             'completedDays' => $completed,
             'samplesDeleted' => $purged['samples'],
             'activeDaysDeleted' => $purged['activeDays'],
+            'deviceDaysDeleted' => $purged['deviceDays'],
             'seconds' => (int)round(microtime(true) - $started),
         ];
     }
@@ -190,16 +199,27 @@ class Snapshot
     }
 
     /**
-     * @return array{samples: int, activeDays: int}
+     * @return array{samples: int, activeDays: int, deviceDays: int}
      */
     private function purge(int $now): array
     {
         $samplesBefore = date('Y-m-d H:i:s', $now - $this->module->getSampleRetentionDays() * 86400);
         $activeBefore = $this->activeDaysKeptFrom($now);
 
+        $deviceDays = 0;
+        try {
+            $devices = new Devices($this->module);
+            // Before the rows go: the first day stays known.
+            $devices->since();
+            $deviceDays = $devices->purge($now);
+        } catch (\Throwable $e) {
+            Yii::error($e, 'community-insights');
+        }
+
         return [
             'samples' => Sample::deleteAll(['<', 'sampled_at', $samplesBefore]),
             'activeDays' => ActiveDay::deleteAll(['<', 'day', $activeBefore]),
+            'deviceDays' => $deviceDays,
         ];
     }
 

@@ -26,6 +26,8 @@ yet.
 | `users.status` | Total | Accounts per status: `enabled`, `disabled`, `need_approval`, `soft_deleted`. |
 | `users.never_logged_in` | Total | Enabled accounts without a sign-in (`last_login` empty). |
 | `users.new` | New | Accounts created on the day (except deleted users). |
+| `users.language` | Total | Enabled accounts per language of the profile; `default` for the ones without a language (they get the default of the platform). The tab reads it live from the profiles. Measured only. |
+| `users.timezone` | Total | Enabled accounts per time zone of the profile; `default` for the ones without one. The tab reads it live. Measured only. |
 
 ## Activity
 
@@ -117,6 +119,59 @@ from what they created, actives from the sessions. Content created
 without a web session (through the API, by email, by the console) makes
 an author who is not an active user, so the raw share of authors among
 the active could pass 100%; the tile caps it at 100%.
+
+## Devices
+
+Recorded at the first request of the day of each signed-in user, and again
+only if the browser changes, as categories of the user agent: the user
+agent and the IP address are not stored. Guests are not counted. A user
+with two devices on the same day counts in both, so the dimensions can add
+up to more than the users of the day. Not rebuilt: they exist from the
+installation (or from the day the recording was switched on).
+
+| Metric | Kind | Definition |
+|---|---|---|
+| `devices.type` | Average | Users per day by device: `desktop` (computer), `mobile` (smartphone), `tablet`, `other` (no user agent or not a browser). Over a week or a month: the average per day. |
+| `devices.access` | Average | Users per day by access: `browser`, `app` (the HumHub app, recognised by HumHub). Independent of the device: the app on a phone counts as `mobile` and `app`. |
+| `devices.browser` | Average | Users per day by browser: `chrome`, `edge`, `firefox`, `safari`, `samsung`, `opera`, `app` (the built-in browser of the HumHub app: always the users of `devices.access` `app`), `other`. |
+| `devices.os` | Average | Users per day by system: `windows`, `macos`, `ios` (iOS and iPadOS), `android`, `linux`, `chromeos`, `other`. |
+
+The tables of the Online tab count the users of the last 30 days once per
+category, from the rows per user kept for 35 days; the table *Device and
+access* counts them once per device and access. Between the figures: a
+device has at least the users of its busiest access and at most the sum of
+its accesses (the sum exactly when nobody used both on it), the same for an
+access over the devices, and every split covers all the users at least
+once. A value this version does not know is shown as `other` (as `browser`
+for the access).
+
+## Interactions
+
+From other modules, only while they are installed and enabled (see the
+manual); a source that is missing has no values, not zeros.
+
+| Metric | Kind | Definition |
+|---|---|---|
+| `messages.new` | New | Private messages sent on the day (module Mail). |
+| `messages.conversations` | New | Conversations started on the day. |
+| `messages.senders` | Average | Users who sent at least one message on the day; per week or month, the average per day. |
+| `reports.new` | New | Reports of content made on the day, by reason: `wrong_space`, `offensive`, `spam`, `misleading`, `filter` (profanity filter), `other` (module Reported Content). Reports already handled are deleted by the module: rebuilt days count only the reports still open. |
+| `reports.open` | Total | Reports not handled yet at the daily run. Measured only. |
+| `friendships.new` | New | Friendships accepted on the day (the second of the two rows HumHub writes for a friendship); requests not accepted are left out. |
+
+## Statistics of a space
+
+Not recorded every day: read at the moment from the tables of HumHub for
+the period shown, so the table of the module does not grow with the
+number of spaces. Members are the memberships with status *member*;
+content is the published content of the space; comments and likes are the
+ones on that content; authors are the users who created content, comments
+or likes in the space in the period, each counted once. Deleted content
+and the members who left are not counted. The members over time are the
+current members counted from the day each one joined (*Current members, by
+the day they joined*): a line that never goes down, not the history of the
+membership. The activity by space of the Spaces tab is kept in the cache
+for 5 minutes (`spaceRankingCacheSeconds`).
 
 ## Files
 

@@ -2,7 +2,8 @@
 
 A module for [HumHub](https://www.humhub.com) (1.19 or later) that gives the
 administrators of a community its statistics, now and over time: users
-online, active users, users, spaces, content and files, with charts and
+online, active users, engagement, users, spaces (also space by space),
+content, interactions, files, devices and browsers, with charts and
 CSV/Excel export.
 
 HumHub shows the platform as it is now and keeps no history. This module
@@ -17,6 +18,9 @@ day of the platform.
 - **Users online** every 5 to 60 minutes: signed-in users, users active in
   the last minutes and guests; last 24 hours, daily peak and average, and
   the average by weekday and hour.
+- **Devices and browsers** of the signed-in users (computer, smartphone or
+  tablet; browser or HumHub app; browser family; system), recorded once a day as categories
+  only, without user agent or IP address; it can be switched off.
 - **Daily, weekly and monthly active users** and the *stickiness*, without
   counting anybody twice.
 - **Engagement**: who writes, not only who reads. Authors, concentration of
@@ -24,8 +28,14 @@ day of the platform.
   by month of registration and their retention, when the community writes.
 - **Signals** on the Overview: red, yellow and green readings of the last
   90 days, each with what to look at.
+- **Statistics of each space**: activity of every space in the admin page,
+  and a page in each space for its administrators (members, content,
+  comments, likes, authors over time).
+- **Interactions**: private messages, reported content and friendships,
+  when their modules are installed; a module missing is explained, never
+  an error.
 - **Users, spaces, content and files** over time: totals and new ones, users
-  by status, spaces by status and visibility, content of every type (also
+  by status, language and time zone, spaces by status and visibility, content of every type (also
   of modules installed later), comments and likes, files and storage by
   type.
 - **History from the first day**, rebuilt on installation; rebuilt values
@@ -34,7 +44,8 @@ day of the platform.
 - **Export** of a tab to CSV or Excel, or of every tab to one Excel
   workbook with a guide; console commands for scheduled reports.
 - **Privacy**: only aggregated figures are shown and exported, nobody is
-  listed by name.
+  listed by name; the few data per user the counts need (active days,
+  devices) are deleted after some weeks.
 - **Nothing to install** beyond the module: it uses the cron jobs, the queue
   and the database of HumHub, and draws its own accessible charts (keyboard,
   data tables, light and dark theme).

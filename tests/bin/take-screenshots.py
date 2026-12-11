@@ -37,14 +37,18 @@ SHOTS = {
     'users': ('users', '1y'),
     'online': ('online', '30d'),
     'content': ('content', '90d'),
+    'interactions': ('interactions', '1y'),
     'files': ('files', 'all'),
+    'spaces': ('spaces', '90d'),
 }
+# The statistics page of a space (menu of the space -> Statistics).
+SPACE_SHOT = ('space', '/s/board/community-insights/space/index?range=90d')
 # Checked on every page: the "html lang" attribute, the Users entry of the
 # admin menu of HumHub (translated by HumHub) and the first tab of the module
 # (translated by the module).
 LANGS = {
-    'en': {'chrome': 'en-US', 'html': 'en', 'admin_users': 'Users', 'tab': 'Overview', 'out': OUT},
-    'it': {'chrome': 'it-IT', 'html': 'it', 'admin_users': 'Utenti', 'tab': 'Panoramica', 'out': OUT / 'it'},
+    'en': {'chrome': 'en-US', 'html': 'en', 'admin_users': 'Users', 'tab': 'Overview', 'space': 'Statistics of the space', 'out': OUT},
+    'it': {'chrome': 'it-IT', 'html': 'it', 'admin_users': 'Utenti', 'tab': 'Panoramica', 'space': 'Statistiche dello spazio', 'out': OUT / 'it'},
 }
 
 
@@ -61,6 +65,16 @@ def check_language(driver, lang):
     if not html.startswith(cfg['html']) or users != cfg['admin_users'] or not tabs or tabs[0] != cfg['tab']:
         raise RuntimeError(f'Language check failed for {lang}: html lang "{html}", admin menu "{users}", tabs {tabs}')
     return html, users, tabs
+
+
+def check_space_language(driver, lang):
+    """The space page has no admin menu: the language of the page and the
+    title of the panel of the module."""
+    cfg = LANGS[lang]
+    html = driver.find_element(By.TAG_NAME, 'html').get_attribute('lang')
+    titles = [el.text.strip() for el in driver.find_elements(By.CSS_SELECTOR, '.panel-heading, .card-header')]
+    if not html.startswith(cfg['html']) or not any(cfg['space'] in t for t in titles):
+        raise RuntimeError(f'Language check failed for {lang} on the space page: html lang "{html}", titles {titles}')
 
 
 def shoot(driver, out):
@@ -113,6 +127,14 @@ def run(lang):
             if d.find_elements(By.CSS_SELECTOR, '.alert-warning:not(.ci-signal), .alert-danger:not(.ci-signal)'):
                 raise RuntimeError(f'Warning shown on the {name} tab: check the cron jobs of the dev environment.')
             shoot(d, str(cfg['out'] / f'{name}.png'))
+
+        name, url = SPACE_SHOT
+        d.get(BASE + url)
+        time.sleep(3)
+        check_space_language(d, lang)
+        if not d.find_elements(By.CSS_SELECTOR, '.ci-chart svg'):
+            raise RuntimeError(f'No chart drawn on the space page: {d.current_url}')
+        shoot(d, str(cfg['out'] / f'{name}.png'))
     finally:
         d.quit()
 

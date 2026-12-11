@@ -72,6 +72,13 @@ class Exporter
             $data = $report->tab($one);
             $prefix = count($tabs) > 1 ? $labels[$one] . ' - ' : '';
             $this->dataSheet($spreadsheet, $prefix . Yii::t('CommunityInsightsModule.base', 'Data'), $data['charts'], $format);
+            if ($data['charts'] === [] && !empty($data['alerts'])) {
+                // Nothing to export (modules not installed): the reasons instead.
+                $sheet = $this->addSheet($spreadsheet, $prefix . Yii::t('CommunityInsightsModule.base', 'Data'));
+                foreach ($data['alerts'] as $i => $alert) {
+                    $this->writeRow($sheet, $i + 1, [$alert['text']]);
+                }
+            }
             if ($format === self::FORMAT_XLSX) {
                 foreach ($data['tables'] as $table) {
                     $this->tableSheet($spreadsheet, $prefix . $table['title'], $table);
@@ -87,7 +94,7 @@ class Exporter
             }
         }
         if ($format === self::FORMAT_XLSX) {
-            $this->notesSheet($spreadsheet, $report);
+            $this->notesSheet($spreadsheet, $report, in_array(Report::TAB_INTERACTIONS, $tabs, true));
         }
         $spreadsheet->setActiveSheetIndex(0);
 
@@ -267,7 +274,7 @@ class Exporter
         $this->autoSize($sheet, 2);
     }
 
-    private function notesSheet(Spreadsheet $spreadsheet, Report $report): void
+    private function notesSheet(Spreadsheet $spreadsheet, Report $report, bool $interactions = false): void
     {
         $sheet = $this->addSheet($spreadsheet, Yii::t('CommunityInsightsModule.base', 'Notes'));
         $series = $report->series;
@@ -293,7 +300,14 @@ class Exporter
             [Yii::t('CommunityInsightsModule.base', 'Time zone'), Yii::t('CommunityInsightsModule.base', 'Days and hours of the platform ({timeZone}).', ['timeZone' => Yii::$app->timeZone])],
             [Yii::t('CommunityInsightsModule.base', 'Sizes'), Yii::t('CommunityInsightsModule.base', 'In bytes, as recorded by HumHub.')],
             [Yii::t('CommunityInsightsModule.base', 'Privacy'), Yii::t('CommunityInsightsModule.base', 'Only aggregated figures; no data of single users.')],
+            [Yii::t('CommunityInsightsModule.base', 'Devices'), Yii::t('CommunityInsightsModule.base', 'Signed-in users only, recorded once a day as kind of device, browser and system (no user agent, no IP address); a user with two devices counts in both.')],
         ];
+        // Why some interactions have no sheet or no column.
+        if ($interactions) {
+            foreach ((new Interactions($this->module))->alerts() as $alert) {
+                $lines[] = [Yii::t('CommunityInsightsModule.base', 'Interactions'), $alert['text']];
+            }
+        }
         $lines[] = [Yii::t('CommunityInsightsModule.base', 'File types'), Yii::t('CommunityInsightsModule.base', 'Counted from the type stored by HumHub on upload; the extension decides when the stored type is generic. The extensions of each type:')];
         foreach (FileCategory::ALL as $category) {
             $extensions = FileCategory::extensions($category);

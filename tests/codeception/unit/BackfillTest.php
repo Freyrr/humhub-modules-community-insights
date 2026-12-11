@@ -10,9 +10,11 @@ use communityInsights\InsightsTestCase;
 use humhub\modules\communityInsights\models\DailyValue;
 use humhub\modules\communityInsights\services\Backfill;
 use humhub\modules\communityInsights\services\FileCategory;
+use humhub\modules\communityInsights\services\Health;
 use humhub\modules\communityInsights\services\Metrics;
 use humhub\modules\user\models\User;
 use Yii;
+use yii\db\Query;
 
 /**
  * The rebuild of the history from the creation dates of HumHub.
@@ -120,5 +122,100 @@ class BackfillTest extends InsightsTestCase
 
         $this->assertNull($this->stored('2020-01-01', Metrics::USERS_NEW));
         $this->assertSame(7, $this->stored('2020-01-02', Metrics::USERS_NEW));
+    }
+
+    public function testRebuildingAgainGivesTheSameValues(): void
+    {
+        $this->module()->settings->set('firstDay', '2026-01-01');
+        Yii::$app->db->createCommand()->update('user', ['created_at' => '2025-06-01 10:00:00'])->execute();
+        $this->file('application/zip', 100, '2025-06-01 09:00:00', 'a.zip');
+        $this->value('2026-01-05', Metrics::USERS_TOTAL, 999);
+        $now = strtotime('2026-03-01 12:00');
+
+        (new Backfill($this->module()))->run(true, $now);
+        $first = $this->table();
+        (new Backfill($this->module()))->run(true, $now);
+        (new Backfill($this->module()))->run(false, $now);
+
+        $this->assertNotEmpty($first);
+        $this->assertSame($first, $this->table());
+        $this->assertSame(999, $this->stored('2026-01-05', Metrics::USERS_TOTAL));
+    }
+
+    public function testARebuildRequestedWhileAnotherRunsIsNotLost(): void
+    {
+        $this->module()->settings->set('firstDay', '2026-01-01');
+        Yii::$app->db->createCommand()->update('user', ['created_at' => '2025-06-01 10:00:00'])->execute();
+        $now = strtotime('2026-03-01 12:00');
+        // Another worker holds the lock: this request is not run now...
+        $this->assertTrue(Yii::$app->mutex->acquire('community-insights-backfill'));
+        try {
+            $this->assertNull((new Backfill($this->module()))->run(true, $now));
+        } finally {
+            Yii::$app->mutex->release('community-insights-backfill');
+        }
+        $this->assertSame('1', $this->module()->settings->getUncached(Backfill::SETTING_AGAIN));
+        $this->assertNull($this->stored('2025-06-01', Metrics::USERS_NEW));
+
+        // ...the running one starts over at its end and clears the request.
+        $this->assertNotNull((new Backfill($this->module()))->run(true, $now));
+        $this->assertNull($this->module()->settings->getUncached(Backfill::SETTING_AGAIN));
+        $this->assertNotNull($this->stored('2025-06-01', Metrics::USERS_NEW));
+    }
+
+    public function testRequestsAreNotQueuedTwice(): void
+    {
+        $settings = $this->module()->settings;
+        $now = time();
+
+        // Waiting in the queue: nothing more is queued.
+        $settings->set(Backfill::SETTING_QUEUED, $now - 60);
+        $this->assertSame(Backfill::STATE_QUEUED, Backfill::state($this->module(), $now)['state']);
+        $this->assertSame(Backfill::QUEUE_PENDING, Backfill::queue($this->module(), true, $now));
+        $this->assertNull($settings->getUncached('backfillAt'));
+
+        // Running (the lock is held): the running one starts over.
+        $settings->set(Backfill::SETTING_STARTED, $now - 30);
+        $this->assertTrue(Yii::$app->mutex->acquire('community-insights-backfill'));
+        try {
+            $this->assertSame(Backfill::STATE_RUNNING, Backfill::state($this->module(), $now)['state']);
+            $this->assertSame(Backfill::QUEUE_AGAIN, Backfill::queue($this->module(), true, $now));
+            $this->assertSame('1', $settings->getUncached(Backfill::SETTING_AGAIN));
+        } finally {
+            Yii::$app->mutex->release('community-insights-backfill');
+        }
+
+        // Started but the lock is free: the worker died, a new request is queued
+        // (the queue of the tests runs it at once).
+        $this->assertSame(Backfill::STATE_IDLE, Backfill::state($this->module(), $now)['state']);
+        $this->assertSame(Backfill::QUEUE_ADDED, Backfill::queue($this->module(), true, $now));
+        $this->assertSame(Backfill::STATE_IDLE, Backfill::state($this->module())['state']);
+        $this->assertNotNull($settings->getUncached('backfillAt'));
+        $this->assertNull($settings->getUncached(Backfill::SETTING_QUEUED));
+        $this->assertNull($settings->getUncached(Backfill::SETTING_AGAIN));
+    }
+
+    public function testAFailedRebuildIsReported(): void
+    {
+        $settings = $this->module()->settings;
+        $settings->set('backfillAt', strtotime('2026-01-01'));
+        $settings->set(Backfill::SETTING_FAILED, strtotime('2026-03-01 12:00'));
+
+        $this->assertSame(Backfill::STATE_FAILED, Backfill::state($this->module())['state']);
+        $texts = array_column((new Health($this->module()))->warnings(), 'text');
+        $this->assertNotEmpty(array_filter($texts, static fn($t) => str_contains($t, 'The rebuild of the history failed')));
+
+        // A queued rebuild hides the failure until it ends.
+        $settings->set(Backfill::SETTING_QUEUED, time());
+        $this->assertSame(Backfill::STATE_QUEUED, Backfill::state($this->module())['state']);
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function table(): array
+    {
+        return (new Query())->select(['day', 'metric', 'dimension', 'value', 'source'])->from(DailyValue::tableName())
+            ->orderBy(['day' => SORT_ASC, 'metric' => SORT_ASC, 'dimension' => SORT_ASC])->all();
     }
 }

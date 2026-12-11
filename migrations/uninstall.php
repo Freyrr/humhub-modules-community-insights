@@ -14,6 +14,7 @@ class uninstall extends Migration
 {
     public function up()
     {
+        $this->safeDropTable('community_insights_device_day');
         $this->safeDropTable('community_insights_active_day');
         $this->safeDropTable('community_insights_daily');
         $this->safeDropTable('community_insights_sample');

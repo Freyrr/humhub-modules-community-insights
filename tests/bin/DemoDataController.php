@@ -10,6 +10,7 @@ use humhub\modules\communityInsights\models\ActiveDay;
 use humhub\modules\communityInsights\models\Sample;
 use humhub\modules\communityInsights\Module;
 use humhub\modules\communityInsights\services\Backfill;
+use humhub\modules\communityInsights\services\Devices;
 use humhub\modules\communityInsights\services\Snapshot;
 use humhub\modules\content\models\Content;
 use humhub\modules\post\models\Post;
@@ -27,6 +28,8 @@ use yii\console\ExitCode;
  * that container by tests/bin/dev-setup.sh; never shipped.
  *
  * Usage: php yii community-insights-demo
+ *        php yii community-insights-demo/devices   (devices, languages and
+ *        time zones only, for an environment filled by an older version)
  */
 class DemoDataController extends Controller
 {
@@ -142,8 +145,11 @@ class DemoDataController extends Controller
             ])->execute();
         }
 
+        $this->spreadMemberships();
         $this->onlineHistory($users);
         $this->currentSessions($users);
+        $this->profiles($users);
+        $this->devices($users);
 
         /** @var Module $module */
         $module = Yii::$app->getModule('community-insights');
@@ -154,6 +160,101 @@ class DemoDataController extends Controller
         $this->stdout('Demo data added: ' . self::USERS . ' users, ' . count($spaces) . ' spaces, ' . self::POSTS . " posts, 300 files.\n");
 
         return ExitCode::OK;
+    }
+
+    /**
+     * Devices, languages and time zones for the demo users of an
+     * environment filled before they existed; then the daily run counts
+     * the last month again.
+     */
+    public function actionDevices(): int
+    {
+        /** @var Module $module */
+        $module = Yii::$app->getModule('community-insights');
+        if (\humhub\modules\communityInsights\models\DeviceDay::find()->exists()) {
+            $this->stdout("Devices already there.\n");
+            return ExitCode::OK;
+        }
+        mt_srand(43);
+        $users = User::find()->where(['like', 'username', 'demo%', false])->orWhere(['id' => 1])->all();
+        $this->profiles($users);
+        $this->devices($users);
+        $this->spreadMemberships();
+        $module->settings->delete('lastCompletedDay');
+        (new Snapshot($module))->run();
+        $this->stdout('Devices added for ' . count($users) . " users.\n");
+
+        return ExitCode::OK;
+    }
+
+    /**
+     * Memberships are created now by addMember(): spread them between the
+     * creation of the user and of the space and today, more often early.
+     */
+    private function spreadMemberships(): void
+    {
+        Yii::$app->db->createCommand(<<<'SQL'
+            UPDATE space_membership m
+            JOIN user u ON u.id = m.user_id
+            JOIN space s ON s.id = m.space_id
+            SET m.created_at = LEAST(NOW(), GREATEST(u.created_at, s.created_at)
+                + INTERVAL FLOOR(POW(RAND(7), 2) * GREATEST(1, DATEDIFF(NOW(), GREATEST(u.created_at, s.created_at)))) DAY)
+            WHERE u.username LIKE 'demo%' OR u.id = 1
+            SQL)->execute();
+    }
+
+    /**
+     * Languages and time zones of the demo users (the admin keeps its own).
+     */
+    private function profiles(array $users): void
+    {
+        $languages = ['' => 30, 'it' => 35, 'en-US' => 15, 'de' => 10, 'fr' => 6, 'es' => 4];
+        $zones = ['' => 35, 'Europe/Rome' => 40, 'Europe/Berlin' => 10, 'Europe/London' => 6, 'Europe/Paris' => 5, 'America/New_York' => 4];
+        foreach ($users as $user) {
+            if ((int)$user->id === 1) {
+                continue;
+            }
+            User::updateAll([
+                'language' => array_keys($languages)[$this->weighted(array_values($languages))],
+                'time_zone' => array_keys($zones)[$this->weighted(array_values($zones))] ?: null,
+            ], ['id' => $user->id]);
+        }
+    }
+
+    /**
+     * A device per active day of the last month: each user has a usual
+     * device, some use a second one now and then.
+     */
+    private function devices(array $users): void
+    {
+        $agents = [
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0',
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15',
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',
+            'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
+            'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+            'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/122.0.0.0 Mobile Safari/537.36',
+            'Mozilla/5.0 (iPad; CPU OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Mobile/15E148 Safari/604.1',
+            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        ];
+        $weights = [28, 10, 8, 6, 18, 12, 8, 6, 4];
+        $devices = new Devices(Yii::$app->getModule('community-insights'));
+        $usual = [];
+        foreach ($users as $user) {
+            $usual[$user->id] = [$this->weighted($weights), mt_rand(0, 99) < 40 ? $this->weighted($weights) : null];
+        }
+        $rows = ActiveDay::find()->where(['>=', 'day', date('Y-m-d', strtotime('-31 days'))])->asArray()->all();
+        foreach ($rows as $row) {
+            [$first, $second] = $usual[$row['user_id']] ?? [0, null];
+            $at = strtotime($row['day'] . ' 10:00');
+            // The app runs on phones and tablets (agents 4 to 7).
+            $app = $first >= 4 && $first <= 7 && mt_rand(0, 99) < 40;
+            $devices->record((int)$row['user_id'], $agents[$first], $app, $at);
+            if ($second !== null && mt_rand(0, 99) < 35) {
+                $devices->record((int)$row['user_id'], $agents[$second], false, $at);
+            }
+        }
     }
 
     /**

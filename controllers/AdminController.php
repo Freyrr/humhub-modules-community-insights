@@ -9,9 +9,9 @@ namespace humhub\modules\communityInsights\controllers;
 use humhub\modules\admin\components\Controller;
 use humhub\modules\admin\permissions\ManageModules;
 use humhub\modules\admin\permissions\SeeAdminInformation;
-use humhub\modules\communityInsights\jobs\BackfillJob;
 use humhub\modules\communityInsights\models\ConfigureForm;
 use humhub\modules\communityInsights\Module;
+use humhub\modules\communityInsights\services\Backfill;
 use humhub\modules\communityInsights\services\Exporter;
 use humhub\modules\communityInsights\services\Health;
 use humhub\modules\communityInsights\services\Report;
@@ -120,17 +120,23 @@ class AdminController extends Controller
     }
 
     /**
-     * Queues a new rebuild of the history: the values rebuilt before are
-     * replaced, the measured ones are kept.
+     * Requests a new rebuild of the history: the values rebuilt before are
+     * replaced, the measured ones are kept. Requested again while one waits
+     * or runs, nothing is queued twice (see Backfill::queue()).
      */
     public function actionRebuild()
     {
         if (!Yii::$app->request->isPost) {
             throw new BadRequestHttpException('POST required.');
         }
-        $this->module->settings->delete('backfillAt');
-        Yii::$app->queue->push(new BackfillJob(['replace' => true]));
-        $this->view->success(Yii::t('CommunityInsightsModule.base', 'The history will be rebuilt by the queue of HumHub in the next minutes.'));
+        $done = Backfill::queue($this->module, true);
+        if ($done === Backfill::QUEUE_PENDING) {
+            $this->view->info(Yii::t('CommunityInsightsModule.base', 'A rebuild of the history is already waiting in the queue of HumHub: it will read the data as they are when it starts.'));
+        } elseif ($done === Backfill::QUEUE_AGAIN) {
+            $this->view->info(Yii::t('CommunityInsightsModule.base', 'The history is being rebuilt: it will be rebuilt once more at the end, to include the latest data.'));
+        } else {
+            $this->view->success(Yii::t('CommunityInsightsModule.base', 'The history will be rebuilt by the queue of HumHub in the next minutes.'));
+        }
 
         return $this->redirect(['settings']);
     }

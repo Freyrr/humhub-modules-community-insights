@@ -9,8 +9,12 @@ namespace humhub\modules\communityInsights;
 use humhub\helpers\ControllerHelper;
 use humhub\modules\admin\permissions\SeeAdminInformation;
 use humhub\modules\admin\widgets\AdminMenu;
+use humhub\modules\communityInsights\controllers\SpaceController;
 use humhub\modules\communityInsights\jobs\SnapshotJob;
+use humhub\modules\communityInsights\services\Devices;
 use humhub\modules\communityInsights\services\Sampler;
+use humhub\modules\space\models\Space;
+use humhub\modules\space\widgets\HeaderControlsMenu;
 use humhub\modules\ui\menu\MenuLink;
 use Throwable;
 use Yii;
@@ -42,6 +46,47 @@ class Events
                 'sortOrder' => 950,
                 'isActive' => ControllerHelper::isActivePath('community-insights', 'admin'),
                 'isVisible' => Yii::$app->user->can(SeeAdminInformation::class),
+            ]));
+        } catch (Throwable $e) {
+            self::logError($e);
+        }
+    }
+
+    /**
+     * Before every action of the web application: the kind of device of a
+     * signed-in user, once per day and browser (see Devices).
+     */
+    public static function onWebBeforeAction(Event $event): void
+    {
+        try {
+            $module = self::getModule();
+            if ($module !== null) {
+                (new Devices($module))->recordRequest();
+            }
+        } catch (Throwable $e) {
+            self::logError($e);
+        }
+    }
+
+    /**
+     * "Statistics" in the menu of a space (gear icon), for who may see them.
+     */
+    public static function onSpaceHeaderControlsInit(Event $event): void
+    {
+        try {
+            $menu = $event->sender;
+            if (!$menu instanceof HeaderControlsMenu || !$menu->space instanceof Space || self::getModule() === null
+                || !SpaceController::canView($menu->space)) {
+                return;
+            }
+            $menu->addEntry(new MenuLink([
+                'id' => 'community-insights-space',
+                'label' => Yii::t('CommunityInsightsModule.base', 'Statistics'),
+                'url' => $menu->space->createUrl('/community-insights/space/index'),
+                'icon' => 'line-chart',
+                // After "Modules" (400), before the divider (500).
+                'sortOrder' => 450,
+                'isActive' => ControllerHelper::isActivePath('community-insights', 'space'),
             ]));
         } catch (Throwable $e) {
             self::logError($e);

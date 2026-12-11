@@ -16,11 +16,16 @@ How the module records its figures, and why.
 | Figure | Source |
 |---|---|
 | Users online | `user_http_session`: HumHub writes `expire = now + session timeout` at every request of a signed-in user or guest (database session handler, the default). |
-| Users, status, never signed in | `user` (`status`, `created_at`, `last_login`) |
+| Users, status, never signed in, language, time zone | `user` (`status`, `created_at`, `last_login`, `language`, `time_zone`) |
+| Devices | the user agent of the requests of signed-in users (reduced to categories, never stored) and `DeviceDetectorHelper::isAppRequest()` of HumHub for the app |
 | Spaces | `space` (`status`, `visibility`, `created_at`) |
 | Content | `content` (`object_model`, `state`, `created_at`); the name of the type from the model (`getContentName()`) |
 | Comments, likes | `comment`, `like` (`created_at`; in 1.19 both are linked to `content_id`) |
 | Files | `file` (`mime_type`, `file_name`, `size`, `created_at`) |
+| Space members | `space_membership` (`status`, `created_at`) |
+| Private messages | `message`, `message_entry` (`created_at`, `user_id`) of the module *mail* |
+| Reported content | `report_content` (`reason`, `created_at`) of the module *reportcontent* |
+| Friendships | `user_friendship` (`created_at`; two rows per friendship) |
 
 A session with `expire > now` is **online**. Since `expire` moves forward at
 every request, a session is **active** in the last *N* minutes when
@@ -63,6 +68,38 @@ A sample also checks the session timeout: a session that expires later
 than now + the stored timeout proves a longer one, which is taken at once
 (a shorter one is read when an administrator opens the module page).
 
+### Devices
+
+`Controller::EVENT_BEFORE_ACTION` of the web application (class-level, so
+every controller of HumHub and of its modules) calls `Devices::recordRequest()`.
+For a guest, or with the recording switched off (setting `recordDevices`),
+it returns at once. For a signed-in user it compares the day and an MD5 of
+the user agent with a note in the session: the same day and browser cost no
+query. A request without a session (a REST token) keeps the same note in
+the cache of HumHub until midnight instead, so an API client does not try
+the insert at every call. Otherwise it reduces the request to four categories: the device
+(computer, smartphone, tablet) and the system with a few string checks on
+the user agent, the browser family with ordered checks (Edge, Opera and
+Samsung Internet before Chrome, Chrome before Safari), and the access
+(browser or app) from `DeviceDetectorHelper::isAppRequest()` of HumHub.
+Device and access are independent: the app runs in a built-in browser
+whose user agent still tells a phone from a tablet, and its browser family
+is recorded as `app`. It adds a row to `community_insights_device_day` with
+`INSERT IGNORE`: one row per day, user, device, access, browser and system,
+whatever the number of requests or servers. Anything not recognised becomes `other`; the user
+agent and the IP address are never stored. Any error is logged and the
+request goes on.
+
+The daily run counts the distinct users per category of each completed day
+into the daily table (nothing for a day without rows, so a switched-off
+period is a gap, not zeros), keeps the first recorded day in the setting
+`devicesSince` and deletes the rows older than 35 days
+(`deviceDayRetentionDays`). The tables of the last 30 days on the Online
+tab read the rows directly, to count each user once over the 30 days. A
+category written by another version is read as `other`. Reading, counting
+and deleting each run in their own `try`: an error leaves a warning on the
+tab and the other figures untouched.
+
 ### Daily run
 
 `CronController::EVENT_ON_DAILY_RUN` pushes a `SnapshotJob` to the queue. The
@@ -81,7 +118,8 @@ job:
    least a quarter of the samples expected at the current interval (a peak
    or an average of a few samples would look measured), and weekly and
    monthly active users only while all their days are still kept;
-3. deletes the samples and active days older than their retention;
+3. counts the devices of each completed day, and deletes the samples,
+   active days and devices older than their retention;
 4. stores `lastCompletedDay` and `lastSnapshotAt`.
 
 The jobs catch every error and only log it, so the queue never retries
@@ -111,6 +149,43 @@ from the first row of each table by primary key, since `created_at` is
 not indexed everywhere; the first year is read without a lower bound, for
 imported rows older than that.
 
+A rebuild can be requested any number of times. Only one runs at a time,
+under a lock in the database (`MysqlMutex` of HumHub, valid across servers
+and queue workers). The state is kept in settings (`backfillQueuedAt`,
+`backfillStartedAt`, `backfillFailedAt`, `backfillAgain`): a request while
+one waits in the queue adds nothing; a request while one runs sets
+`backfillAgain`, and the running one starts over at its end (at most three
+times, and checked again after the lock is released, so no request is
+lost between the last check and the release). A worker that died releases
+the lock with its connection, and the page no longer shows the rebuild as
+running. An error is logged and shown as a warning until the next rebuild.
+
+### Other modules
+
+Messages, reports and friendships come from tables of other modules. Each
+source is read only when its module is enabled and its tables exist, in
+its own `try`: an error is logged, the source is shown as broken for two
+days, what was read of it before the error is dropped, and the other
+figures are recorded as usual. Nothing is written for a missing source,
+so the charts show a gap, not a zero. The *Reactions* module is not read:
+its tables are not public.
+
+### Statistics of a space
+
+The figures of each space are read at the moment from `content`,
+`comment`, `like` and `space_membership` for the period shown, one grouped
+query per figure: they are not stored per day, so the table of the module
+does not grow with the number of spaces. `comment.created_at` and
+`like.created_at` have no index in HumHub, so on large platforms the
+activity by space is kept in the cache for a few minutes
+(`spaceRankingCacheSeconds`, per period and day). The members over time
+are a running sum of the current members by join day, computed in one
+pass over days and periods; the chart is named for what it is (current
+members by join day), since who left is not kept by HumHub. The page in the space is a
+`ContentContainerController` guarded by the permission
+`ViewSpaceInsights` (owner and administrators by default) or *See admin
+information*.
+
 ## Engagement and signals
 
 The engagement figures (who writes: authors per day, week and month, the
@@ -135,7 +210,7 @@ days: with 10 authors or fewer the top 10 write everything by definition.
 All tables are created by the migration with `Migration::safeCreateTable()`
 without table options: HumHub 1.19 then creates them with the charset and
 **collation of its `user` table** (`Migration::createTable()`), as for its
-own tables. A test checks that the three tables have the collation of
+own tables. A test checks that the four tables have the collation of
 `user`. `migrations/uninstall.php` drops them.
 
 | Table | Content | Size |
@@ -143,12 +218,13 @@ own tables. A test checks that the three tables have the collation of
 | `community_insights_sample` | `sampled_at`, `sessions`, `users`, `active_users`, `guests` | one row per interval, kept 90 days by default (about 13,000 rows at 10 minutes) |
 | `community_insights_daily` | `day`, `metric`, `dimension`, `value`, `source` (1 measured, 2 rebuilt), `updated_at`; primary key (`day`, `metric`, `dimension`) | some dozens of rows per day, plus two per month of registrations for the cohorts (about 250 a day on a platform ten years old) |
 | `community_insights_active_day` | `day`, `user_id`; foreign key to `user` with `ON DELETE CASCADE` | one row per active user and day, kept 62 days (30 for the monthly active users of the days filled up to 31 days late) |
+| `community_insights_device_day` | `day`, `user_id`, `device`, `access`, `browser`, `os` (categories, 16 characters at most); primary key on all six; foreign key to `user` with `ON DELETE CASCADE` | about one row per active user and day, kept 35 days |
 
 The daily table is in long format (one row per figure) so that new content
-types, file categories or figures need no migration. The active days are
-the only rows linked to users: they are needed to count distinct users over
-7 and 30 days, are never shown or exported, are deleted with the user and
-after 62 days.
+types, file categories or figures need no migration. The active days and
+the devices are the only rows linked to users: they are needed to count
+distinct users over 7 and 30 days, are never shown or exported, are deleted
+with the user and after 62 and 35 days.
 
 ## Reading
 
@@ -203,6 +279,10 @@ interface. Most of the history can be rebuilt on enabling; the rest
 
 ## Privacy
 
-Only counts are stored, except the active days (user and day, see above).
-Session IDs, IP addresses and user agents are never read. Exports contain
-only aggregated figures.
+Only counts are stored, except the active days (user and day) and the
+devices (user, day and four categories), see above, both deleted after a
+few weeks and with the user. Session IDs and IP addresses are never read;
+the user agent is read at the first request of the day only to reduce it to
+categories, and is never stored. The recording of the devices can be
+switched off. Languages and time zones are read from the profiles and
+stored only as counts. Exports contain only aggregated figures.

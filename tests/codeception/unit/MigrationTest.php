@@ -14,7 +14,7 @@ use Yii;
  */
 class MigrationTest extends InsightsTestCase
 {
-    private const TABLES = ['community_insights_sample', 'community_insights_daily', 'community_insights_active_day'];
+    private const TABLES = ['community_insights_sample', 'community_insights_daily', 'community_insights_active_day', 'community_insights_device_day'];
 
     public function testTablesHaveTheCollationOfTheUserTable(): void
     {
@@ -50,6 +50,8 @@ class MigrationTest extends InsightsTestCase
         $foreignKeys = Yii::$app->db->getTableSchema('community_insights_active_day', true)->foreignKeys;
         $this->assertArrayHasKey('fk_community_insights_active_day_user', $foreignKeys);
         $this->assertSame('user', $foreignKeys['fk_community_insights_active_day_user'][0]);
+        $this->assertSame(['day', 'user_id', 'device', 'access', 'browser', 'os'], Yii::$app->db->getTableSchema('community_insights_device_day', true)->primaryKey);
+        $this->assertArrayHasKey('fk_community_insights_device_day_user', Yii::$app->db->getTableSchema('community_insights_device_day', true)->foreignKeys);
     }
 
     private function collation(string $table): ?string

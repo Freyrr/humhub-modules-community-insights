@@ -8,6 +8,7 @@ use humhub\commands\CronController;
 use humhub\modules\admin\widgets\AdminMenu;
 use humhub\modules\communityInsights\Events;
 use humhub\modules\communityInsights\Module;
+use humhub\modules\space\widgets\HeaderControlsMenu;
 use yii\base\Controller;
 
 return [
@@ -19,6 +20,17 @@ return [
             'class' => AdminMenu::class,
             'event' => AdminMenu::EVENT_INIT,
             'callback' => [Events::class, 'onAdminMenuInit'],
+        ],
+        [
+            // Kind of device of the signed-in users, once per day.
+            'class' => \humhub\components\Controller::class,
+            'event' => \humhub\components\Controller::EVENT_BEFORE_ACTION,
+            'callback' => [Events::class, 'onWebBeforeAction'],
+        ],
+        [
+            'class' => HeaderControlsMenu::class,
+            'event' => HeaderControlsMenu::EVENT_INIT,
+            'callback' => [Events::class, 'onSpaceHeaderControlsInit'],
         ],
         [
             // "cron/run" runs every minute: a sample of the users online is

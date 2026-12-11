@@ -26,6 +26,31 @@ class Collector
      *
      * @return array<string, array<string, int>> metric => dimension => value
      */
+    /**
+     * Enabled users by language and by time zone, from their profile;
+     * "default" for the users who never chose one (they have the ones of
+     * the platform).
+     *
+     * @return array<string, array<string, int>>
+     */
+    public static function profiles(): array
+    {
+        $values = [Metrics::USERS_LANGUAGE => [], Metrics::USERS_TIMEZONE => []];
+        foreach (['language' => Metrics::USERS_LANGUAGE, 'time_zone' => Metrics::USERS_TIMEZONE] as $column => $metric) {
+            $rows = (new Query())->select(['value' => $column, 'n' => 'COUNT(*)'])->from('user')
+                ->where(['status' => User::STATUS_ENABLED])->groupBy($column)->all();
+            foreach ($rows as $row) {
+                $value = trim((string)$row['value']);
+                // Empty: the one of the platform. Kept short enough for the
+                // key of the daily table.
+                $key = $value === '' ? 'default' : mb_substr($value, 0, 100);
+                $values[$metric][$key] = ($values[$metric][$key] ?? 0) + (int)$row['n'];
+            }
+        }
+
+        return $values;
+    }
+
     public function totals(): array
     {
         $values = [];
@@ -38,6 +63,7 @@ class Collector
             ->where(['!=', 'status', User::STATUS_SOFT_DELETED])->count();
         $values[Metrics::USERS_NEVER_LOGGED_IN][''] = (int)(new Query())->from('user')
             ->where(['status' => User::STATUS_ENABLED, 'last_login' => null])->count();
+        $values += self::profiles();
 
         $byStatus = $this->column((new Query())->select(['status', 'n' => 'COUNT(*)'])->from('space')->groupBy('status'), 'status');
         foreach (Metrics::SPACE_STATUSES as $status => $name) {
@@ -65,7 +91,8 @@ class Collector
             $values[Metrics::FILES_SIZE][$category] += (int)$row['size'];
         }
 
-        return $values;
+        // Other modules: only when they are there and readable.
+        return $values + (new Interactions())->totals();
     }
 
     /**
@@ -145,6 +172,15 @@ class Collector
             $category = FileCategory::of($row['mime_type'], 'file.' . $row['ext']);
             $add($row['day'], Metrics::FILES_NEW, $category, (int)$row['n']);
             $add($row['day'], Metrics::FILES_NEW_SIZE, $category, (int)$row['size']);
+        }
+
+        // Other modules: only when they are there and readable.
+        foreach ((new Interactions())->flows($from, $to) as $day => $metrics) {
+            foreach ($metrics as $metric => $dimensions) {
+                foreach ($dimensions as $dimension => $value) {
+                    $add($day, $metric, (string)$dimension, $value);
+                }
+            }
         }
 
         ksort($days);

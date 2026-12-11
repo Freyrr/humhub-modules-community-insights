@@ -76,7 +76,12 @@ class Health
                 ['hours' => self::STALE_SNAPSHOT_HOURS])];
         }
 
-        if ((int)$settings->getUncached('backfillAt') === 0) {
+        $rebuild = Backfill::state($this->module, $now);
+        if ($rebuild['state'] === Backfill::STATE_FAILED) {
+            $warnings[] = ['level' => 'warning', 'text' => Yii::t('CommunityInsightsModule.base',
+                'The rebuild of the history failed on {date}: the error was logged. Rebuild it again from the settings.',
+                ['date' => Yii::$app->formatter->asDatetime($rebuild['since'], 'short')])];
+        } elseif ($rebuild['state'] !== Backfill::STATE_IDLE || (int)$settings->getUncached('backfillAt') === 0) {
             $warnings[] = ['level' => 'info', 'text' => Yii::t('CommunityInsightsModule.base',
                 'The history before the installation is being rebuilt by the queue of HumHub. The charts fill up when it is done.')];
         }

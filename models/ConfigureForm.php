@@ -7,6 +7,7 @@
 namespace humhub\modules\communityInsights\models;
 
 use humhub\modules\communityInsights\Module;
+use humhub\modules\communityInsights\services\Devices;
 use Yii;
 use yii\base\Model;
 
@@ -19,6 +20,7 @@ class ConfigureForm extends Model
     public $activeMinutes;
     public $sampleRetentionDays;
     public $csvDelimiter;
+    public $recordDevices;
 
     private Module $module;
 
@@ -35,6 +37,7 @@ class ConfigureForm extends Model
         $this->activeMinutes = $this->module->getActiveMinutes();
         $this->sampleRetentionDays = $this->module->getSampleRetentionDays();
         $this->csvDelimiter = $this->module->getCsvDelimiter();
+        $this->recordDevices = (new Devices($this->module))->isEnabled() ? 1 : 0;
     }
 
     public function rules()
@@ -46,6 +49,7 @@ class ConfigureForm extends Model
             ['activeMinutes', 'integer', 'min' => 1, 'max' => 60],
             ['sampleRetentionDays', 'integer', 'min' => Module::MIN_SAMPLE_RETENTION_DAYS, 'max' => Module::MAX_SAMPLE_RETENTION_DAYS],
             ['csvDelimiter', 'in', 'range' => Module::CSV_DELIMITERS],
+            ['recordDevices', 'boolean'],
         ];
     }
 
@@ -56,6 +60,7 @@ class ConfigureForm extends Model
             'activeMinutes' => Yii::t('CommunityInsightsModule.base', 'A user is active with a request in the last'),
             'sampleRetentionDays' => Yii::t('CommunityInsightsModule.base', 'Keep the samples of the users online for'),
             'csvDelimiter' => Yii::t('CommunityInsightsModule.base', 'Separator of the CSV export'),
+            'recordDevices' => Yii::t('CommunityInsightsModule.base', 'Record the devices and browsers of the signed-in users'),
         ];
     }
 
@@ -68,6 +73,9 @@ class ConfigureForm extends Model
             ]),
             'sampleRetentionDays' => Yii::t('CommunityInsightsModule.base', 'Used for the last 24 hours and the weekly pattern. The daily peak and average are kept for good.'),
             'csvDelimiter' => Yii::t('CommunityInsightsModule.base', 'Excel in Italian, German, French, Spanish and Portuguese opens CSV files separated by semicolons.'),
+            'recordDevices' => Yii::t('CommunityInsightsModule.base', 'Once a day per user, only the kind of device, the browser and the system (no user agent, no IP address); kept for {days} days per user, then only as daily counts.', [
+                'days' => $this->module->deviceDayRetentionDays,
+            ]),
         ];
     }
 
@@ -105,6 +113,7 @@ class ConfigureForm extends Model
         $settings->set('activeMinutes', (int)$this->activeMinutes);
         $settings->set('sampleRetentionDays', (int)$this->sampleRetentionDays);
         $settings->set('csvDelimiter', $this->csvDelimiter);
+        $settings->set(Devices::SETTING_ENABLED, $this->recordDevices ? 1 : 0);
 
         return true;
     }

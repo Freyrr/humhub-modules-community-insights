@@ -11,7 +11,7 @@ use yii\helpers\Json;
 
 /* @var $this View */
 /* @var $tab string */
-/* @var $data array{kpis: array, charts: array, tables: array, heatmap?: array} */
+/* @var $data array{kpis: array, charts: array, tables: array, heatmap?: array, alerts?: array} */
 /* @var $signals array<int, array{level: string, text: string}> */
 
 $formatter = Yii::$app->formatter;
@@ -46,6 +46,18 @@ $noData = Yii::t('CommunityInsightsModule.base', 'No data yet. The module record
                 <i class="fa <?= $icon ?>"></i> <?= Html::encode($signal['text']) ?>
             </div>
         <?php endforeach; ?>
+    </div>
+<?php endif; ?>
+<?php if (!empty($data['alerts'])): ?>
+    <div class="ci-alerts mb-4" id="community-insights-alerts">
+        <?php foreach ($data['alerts'] as $alert): ?>
+            <div class="alert alert-<?= $alert['level'] === 'warning' ? 'warning' : 'info' ?> py-2 mb-2">
+                <i class="fa <?= $alert['level'] === 'warning' ? 'fa-exclamation-triangle' : 'fa-info-circle' ?>"></i> <?= Html::encode($alert['text']) ?>
+            </div>
+        <?php endforeach; ?>
+        <?php if ($data['charts'] === []): ?>
+            <p class="text-body-secondary"><?= Yii::t('CommunityInsightsModule.base', 'This tab shows the figures of these modules when they are installed and enabled; the rest of Community Insights works without them.') ?></p>
+        <?php endif; ?>
     </div>
 <?php endif; ?>
 <div class="ci-kpis mb-4">
@@ -201,10 +213,14 @@ $noData = Yii::t('CommunityInsightsModule.base', 'No data yet. The module record
             <?php if ($table['rows'] === []): ?>
                 <tr><td colspan="<?= count($table['columns']) ?>" class="text-body-secondary"><?= $noData ?></td></tr>
             <?php endif; ?>
-            <?php foreach ($table['rows'] as $row): ?>
+            <?php foreach ($table['rows'] as $r => $row): ?>
                 <tr>
                     <?php foreach ($row as $i => $value): ?>
-                        <td<?= $table['formats'][$i] === 'text' ? '' : ' class="text-end"' ?>><?= $format($value, $table['formats'][$i]) ?></td>
+                        <?php $cell = $format($value, $table['formats'][$i]); ?>
+                        <?php if ($i === 0 && isset($table['links'][$r])): ?>
+                            <?php $cell = Html::a($cell, $table['links'][$r]); ?>
+                        <?php endif; ?>
+                        <td<?= $table['formats'][$i] === 'text' ? '' : ' class="text-end"' ?>><?= $cell ?></td>
                     <?php endforeach; ?>
                 </tr>
             <?php endforeach; ?>
