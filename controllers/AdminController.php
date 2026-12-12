@@ -19,6 +19,7 @@ use humhub\modules\communityInsights\services\Series;
 use humhub\modules\communityInsights\services\Signals;
 use Yii;
 use yii\web\BadRequestHttpException;
+use yii\web\ForbiddenHttpException;
 use yii\web\Response;
 
 /**
@@ -36,13 +37,20 @@ class AdminController extends Controller
     public const TAB_SETTINGS = 'settings';
 
     /**
+     * Actions that change the module: they need the permission to manage
+     * modules too. Checked in beforeAction() and not with an access rule:
+     * HumHub lets a request through when any permission rule matches, so a
+     * second rule would not restrict anything.
+     */
+    private const MANAGE_ACTIONS = ['settings', 'rebuild'];
+
+    /**
      * @inheritdoc
      */
     protected function getAccessRules()
     {
         return [
-            ['permissions' => SeeAdminInformation::class],
-            ['permissions' => ManageModules::class, 'actions' => ['settings', 'rebuild']],
+            ['permission' => SeeAdminInformation::class],
         ];
     }
 
@@ -53,6 +61,9 @@ class AdminController extends Controller
     {
         if (!parent::beforeAction($action)) {
             return false;
+        }
+        if (in_array($action->id, self::MANAGE_ACTIONS, true) && !Yii::$app->user->can(ManageModules::class)) {
+            throw new ForbiddenHttpException(Yii::t('CommunityInsightsModule.base', 'You are not allowed to change the settings of this module.'));
         }
         (new Health($this->module))->recordWebSession();
 

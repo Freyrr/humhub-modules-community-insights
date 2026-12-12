@@ -34,6 +34,26 @@
     --ci-series-8: #eb6263;
 }
 
+/* Periods: on a phone the buttons go on more lines. */
+@media (max-width: 575.98px) {
+    .ci-root .ci-periods {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem;
+    }
+
+    .ci-root .ci-periods > .btn {
+        flex: 0 1 auto;
+        margin-left: 0;
+        border-radius: var(--bs-btn-border-radius, 0.25rem);
+    }
+
+    /* The gutters of the grid are wider than the padding of the panel. */
+    .ci-root .ci-charts {
+        --bs-gutter-x: 0;
+    }
+}
+
 /* Key figures */
 .ci-kpis {
     display: grid;
@@ -80,7 +100,13 @@
 
 .ci-chart {
     min-height: 240px;
+}
+
+/* The chart reached with the keyboard. */
+.ci-root .ci-plot:focus-visible {
+    outline: 2px solid var(--ci-series-1);
     outline-offset: 2px;
+    border-radius: 0.25rem;
 }
 
 .ci-chart-empty {
@@ -273,6 +299,8 @@
 }
 
 .ci-heatmap td {
+    /* Keeps the hidden text of the cell inside the table when it scrolls. */
+    position: relative;
     width: 22px;
     height: 20px;
     border-radius: 3px;

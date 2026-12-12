@@ -20,7 +20,8 @@ day of the platform.
   the average by weekday and hour.
 - **Devices and browsers** of the signed-in users (computer, smartphone or
   tablet; browser or HumHub app; browser family; system), recorded once a day as categories
-  only, without user agent or IP address; it can be switched off.
+  only, without user agent or IP address; off until it is switched on in the
+  settings.
 - **Daily, weekly and monthly active users** and the *stickiness*, without
   counting anybody twice.
 - **Engagement**: who writes, not only who reads. Authors, concentration of
@@ -62,9 +63,9 @@ in [docs/INSTALLATION.md](docs/INSTALLATION.md).
 ## Documentation
 
 - [docs/README.md](docs/README.md): why the module and its features
-- [docs/MANUAL.md](docs/MANUAL.md): tabs, charts, export, settings, console
-- [docs/METRICS.md](docs/METRICS.md): the definition of every figure
-- [docs/DESIGN.md](docs/DESIGN.md): how the figures are recorded, and why
+- [docs/INSTALLATION.md](docs/INSTALLATION.md): requirements, installing, disabling
+- [docs/MANUAL.md](docs/MANUAL.md): tabs, charts, export, settings, console, the definition of every figure
+- [docs/DEVELOPER.md](docs/DEVELOPER.md): how the figures are recorded and why, tests, development environment
 - [docs/CHANGELOG.md](docs/CHANGELOG.md)
 
 ## Licence

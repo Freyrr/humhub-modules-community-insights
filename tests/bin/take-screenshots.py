@@ -2,10 +2,11 @@
 of tests/docker-compose.yml filled by tests/bin/dev-setup.sh.
 
 Usage, from the module root (Chrome and selenium needed):
-    python tests/bin/take-screenshots.py
+    python tests/bin/take-screenshots.py        # English and Italian
+    python tests/bin/take-screenshots.py en     # one language only
 
-English screenshots go to resources/screenshots (listed in module.json, shown
-on the Marketplace); the same screenshots in Italian go to
+English screenshots go to resources/screenshots (eight of them listed
+in module.json, shown on the Marketplace); the same screenshots in Italian go to
 resources/screenshots/it. The language is set on the account and checked on
 the page before any screenshot: the language of the page, the admin menu of
 HumHub and the tabs of the module.
@@ -13,6 +14,7 @@ HumHub and the tabs of the module.
 import base64
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -141,7 +143,7 @@ def run(lang):
 
 if __name__ == '__main__':
     try:
-        run('en')
-        run('it')
+        for code in sys.argv[1:] or ['en', 'it']:
+            run(code)
     finally:
         set_user_language('')

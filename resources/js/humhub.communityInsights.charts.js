@@ -153,6 +153,8 @@ humhub.module('communityInsights.charts', function (module, require, $) {
         var ticks = niceTicks(yMax, 4);
         cfg.yMax = ticks[ticks.length - 1];
 
+        // Drawn again on resize: the keyboard stays on the chart.
+        var focused = container.contains(document.activeElement);
         container.innerHTML = '';
         container.style.position = 'relative';
 
@@ -193,7 +195,16 @@ humhub.module('communityInsights.charts', function (module, require, $) {
         };
 
         var svg = el('svg', {width: width, height: HEIGHT, viewBox: '0 0 ' + width + ' ' + HEIGHT, 'aria-hidden': 'true', 'class': 'ci-svg'});
-        container.appendChild(svg);
+        // The image is the drawing alone: what is inside an image is not read
+        // by screen readers, so the legend, the tooltip and the values read
+        // aloud stay next to it.
+        var plot = document.createElement('div');
+        plot.className = 'ci-plot';
+        plot.setAttribute('role', 'img');
+        plot.setAttribute('aria-label', container.getAttribute('data-ci-label') || '');
+        plot.tabIndex = 0;
+        plot.appendChild(svg);
+        container.appendChild(plot);
 
         // Grid and y axis: hairlines, recessive.
         ticks.forEach(function (t, index) {
@@ -294,9 +305,14 @@ humhub.module('communityInsights.charts', function (module, require, $) {
         var cross = el('line', {y1: MARGIN.top, y2: MARGIN.top + plotH, 'class': 'ci-cross', visibility: 'hidden'}, svg);
         var tooltip = document.createElement('div');
         tooltip.className = 'ci-tooltip';
-        tooltip.setAttribute('role', 'status');
+        tooltip.setAttribute('aria-hidden', 'true');
         tooltip.hidden = true;
         container.appendChild(tooltip);
+        // The values reached with the keyboard, for screen readers.
+        var spoken = document.createElement('div');
+        spoken.className = 'visually-hidden';
+        spoken.setAttribute('role', 'status');
+        container.appendChild(spoken);
         var hit = el('rect', {x: left, y: MARGIN.top, width: plotW, height: plotH, fill: 'transparent'}, svg);
 
         var show = function (index) {
@@ -376,20 +392,34 @@ humhub.module('communityInsights.charts', function (module, require, $) {
 
         // Keyboard: focus the chart, then the arrow keys move along the periods.
         var current = n - 1;
-        container.tabIndex = 0;
-        container.onkeydown = function (e) {
+        var speak = function () {
+            spoken.textContent = Array.prototype.map.call(tooltip.children, function (row) {
+                return Array.prototype.map.call(row.childNodes, function (part) {
+                    return part.textContent;
+                }).filter(Boolean).join(' ');
+            }).join(', ');
+        };
+        plot.onkeydown = function (e) {
             if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
                 current = Math.max(0, Math.min(n - 1, current + (e.key === 'ArrowLeft' ? -1 : 1)));
                 show(current);
+                speak();
                 e.preventDefault();
             } else if (e.key === 'Escape') {
                 hide();
             }
         };
-        container.onfocus = function () {
+        plot.onfocus = function () {
             show(current);
+            speak();
         };
-        container.onblur = hide;
+        plot.onblur = function () {
+            hide();
+            spoken.textContent = '';
+        };
+        if (focused) {
+            plot.focus();
+        }
     };
 
     var renderAll = function () {

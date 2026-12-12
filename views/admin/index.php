@@ -37,7 +37,7 @@ $tabUrl = static fn(string $one) => $one === AdminController::TAB_SETTINGS
 ?>
 <div class="panel panel-default ci-root">
     <div class="panel-heading">
-        <strong>Community</strong> Insights
+        <?= Yii::t('CommunityInsightsModule.base', '<strong>Community</strong> Insights') ?>
     </div>
     <div class="panel-body">
         <p class="text-body-secondary">
@@ -50,7 +50,7 @@ $tabUrl = static fn(string $one) => $one === AdminController::TAB_SETTINGS
             <div class="alert alert-<?= $warning['level'] === 'info' ? 'info' : 'warning' ?>"><?= Html::encode($warning['text']) ?></div>
         <?php endforeach; ?>
 
-        <ul class="nav nav-tabs mb-3" role="tablist">
+        <ul class="nav nav-tabs mb-3">
             <?php foreach ($tabs as $one => $label): ?>
                 <li class="nav-item">
                     <?= Html::a(Html::encode($label), $tabUrl($one), [
@@ -66,11 +66,11 @@ $tabUrl = static fn(string $one) => $one === AdminController::TAB_SETTINGS
             <?= $this->render('tabs/settings', ['model' => $model, 'module' => $module]) ?>
         <?php else: ?>
             <div class="ci-toolbar d-flex flex-wrap align-items-center gap-2 mb-3">
-                <div class="btn-group btn-group-sm" role="group" aria-label="<?= Html::encode(Yii::t('CommunityInsightsModule.base', 'Period')) ?>">
+                <div class="btn-group btn-group-sm ci-periods" role="group" aria-label="<?= Html::encode(Yii::t('CommunityInsightsModule.base', 'Period')) ?>">
                     <?php foreach (Series::rangeLabels() as $one => $label): ?>
                         <?= Html::a(Html::encode($label), ['index', 'tab' => $tab, 'range' => $one], [
                             'class' => 'btn ' . ($one === $range ? 'btn-primary' : 'btn-light'),
-                            'aria-pressed' => $one === $range ? 'true' : 'false',
+                            'aria-current' => $one === $range ? 'page' : null,
                         ]) ?>
                     <?php endforeach; ?>
                 </div>

@@ -7,9 +7,16 @@
 namespace communityInsights\functional;
 
 use communityInsights\FunctionalTester;
+use humhub\libs\BasePermission;
+use humhub\modules\admin\permissions\ManageModules;
+use humhub\modules\admin\permissions\SeeAdminInformation;
 use humhub\modules\communityInsights\models\DailyValue;
 use humhub\modules\communityInsights\services\Metrics;
+use humhub\modules\space\models\Space;
+use humhub\modules\user\components\PermissionManager;
+use PHPUnit\Framework\Assert;
 use Yii;
+use yii\helpers\Url;
 
 /**
  * The module page: tabs, settings, export and access.
@@ -77,5 +84,93 @@ class AdminAccessCest
         $I->seeResponseCodeIs(403);
         $I->amOnRoute('/community-insights/admin/settings');
         $I->seeResponseCodeIs(403);
+    }
+
+    /**
+     * A community manager: "See admin information" without "Manage modules"
+     * sees the figures and cannot change the module.
+     */
+    public function testADelegatedUserCannotChangeTheModule(FunctionalTester $I): void
+    {
+        $settings = Yii::$app->getModule('community-insights')->settings;
+        $settings->set('sampleInterval', 10);
+        $settings->delete('backfillQueuedAt');
+        $this->allow(SeeAdminInformation::class);
+        $I->amUser2();
+
+        $I->amOnRoute('/community-insights/admin');
+        $I->seeResponseCodeIs(200);
+        $I->see('Online now');
+        $I->dontSeeElement('#community-insights-tab-settings');
+
+        $I->amOnRoute('/community-insights/admin/settings');
+        $I->seeResponseCodeIs(403);
+        $I->amOnRoute('/community-insights/admin', ['tab' => 'settings']);
+        $I->seeResponseCodeIs(403);
+        $I->sendAjaxPostRequest(Url::to(['/community-insights/admin/settings']), ['ConfigureForm' => [
+            'sampleInterval' => '60', 'activeMinutes' => '5', 'sampleRetentionDays' => '60', 'csvDelimiter' => ';', 'recordDevices' => '1',
+        ]]);
+        $I->seeResponseCodeIs(403);
+        $I->sendAjaxPostRequest(Url::to(['/community-insights/admin/rebuild']));
+        $I->seeResponseCodeIs(403);
+
+        $settings = Yii::$app->getModule('community-insights')->settings;
+        $settings->reload();
+        Assert::assertSame(10, (int)$settings->get('sampleInterval'));
+        Assert::assertNotSame('1', (string)$settings->get('recordDevices'));
+        Assert::assertEmpty($settings->getUncached('backfillQueuedAt'));
+    }
+
+    public function testManageModulesAloneIsNotEnough(FunctionalTester $I): void
+    {
+        $this->allow(ManageModules::class);
+        $I->amUser2();
+        $I->amOnRoute('/community-insights/admin/settings');
+        $I->seeResponseCodeIs(403);
+    }
+
+    public function testBothPermissionsOpenTheSettings(FunctionalTester $I): void
+    {
+        $this->allow(SeeAdminInformation::class);
+        $this->allow(ManageModules::class);
+        $I->amUser2();
+        $I->amOnRoute('/community-insights/admin/settings');
+        $I->seeResponseCodeIs(200);
+        $I->see('Count the users online every');
+    }
+
+    public function testADelegatedUserDoesNotSeePrivateSpaces(FunctionalTester $I): void
+    {
+        $private = Space::findOne(['visibility' => Space::VISIBILITY_NONE]);
+        Yii::$app->db->createCommand()->delete('space_membership', ['space_id' => $private->id, 'user_id' => 3])->execute();
+        $this->allow(SeeAdminInformation::class);
+        $I->amUser2();
+        $I->amOnRoute('/community-insights/admin', ['tab' => 'spaces']);
+        $I->seeResponseCodeIs(200);
+        $I->see('Space 2', '#community-insights-table-spaces-activity');
+        $I->dontSee($private->name, '#community-insights-table-spaces-activity');
+        // Its statistics page answers as the space itself: not found.
+        $I->amOnRoute('/community-insights/space/index', ['cguid' => $private->guid]);
+        $I->seeResponseCodeIs(404);
+    }
+
+    public function testTheAdministratorSeesPrivateSpaces(FunctionalTester $I): void
+    {
+        $I->amAdmin();
+        $I->amOnRoute('/community-insights/admin', ['tab' => 'spaces']);
+        $I->see(Space::findOne(['visibility' => Space::VISIBILITY_NONE])->name, '#community-insights-table-spaces-activity');
+    }
+
+    /** Gives a permission to the group of User2 (Moderators). */
+    private function allow(string $permission): void
+    {
+        (new PermissionManager())->setGroupState(3, $permission, BasePermission::STATE_ALLOW);
+    }
+
+    public function _after(FunctionalTester $I): void
+    {
+        foreach ([SeeAdminInformation::class, ManageModules::class] as $permission) {
+            (new PermissionManager())->setGroupState(3, $permission, null);
+        }
     }
 }

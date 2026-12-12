@@ -44,7 +44,11 @@ class Report
     /** @var array<string, array<string, int>>|null enabled users by language and time zone, read once per page */
     private ?array $profiles = null;
 
-    public function __construct(string $range = Series::RANGE_30D, ?Module $module = null, ?int $now = null)
+    /**
+     * @param bool $allSpaces list the private spaces too, whoever asks (for
+     *  the console); otherwise only the spaces the current user can see
+     */
+    public function __construct(string $range = Series::RANGE_30D, ?Module $module = null, ?int $now = null, private readonly bool $allSpaces = false)
     {
         $this->module = $module ?? Yii::$app->getModule('community-insights');
         $this->now = $now;
@@ -361,7 +365,7 @@ class Report
         $alerts = [];
         if (!$devices->isEnabled()) {
             $alerts[] = ['level' => 'info', 'text' => Yii::t('CommunityInsightsModule.base',
-                'Devices and browsers: not recorded, switched off in the settings of the module.')];
+                'Devices and browsers: not recorded. The recording is off until it is switched on in the settings of the module.')];
         }
         if ($since === null) {
             return ['charts' => [], 'tables' => [], 'alerts' => $alerts];
@@ -642,7 +646,7 @@ class Report
     private function spaceActivity(): array
     {
         $stats = new SpaceStats($this->series);
-        $ranking = $stats->ranking();
+        $ranking = $stats->ranking($this->allSpaces);
         $table = $this->table('spaces-activity', Yii::t('CommunityInsightsModule.base', 'Activity by space'), [
             Yii::t('CommunityInsightsModule.base', 'Space'),
             Yii::t('CommunityInsightsModule.base', 'Members'),
@@ -654,6 +658,9 @@ class Report
         ], ['text', 'count', 'count', 'count', 'count', 'count', 'count'], $ranking['rows']);
         $table['links'] = $ranking['links'];
         $table['note'] = Yii::t('CommunityInsightsModule.base', 'In the period, from what exists now (deleted content and members who left are not counted). Authors: users who wrote, commented or liked, each once.');
+        if (!$this->allSpaces) {
+            $table['note'] .= ' ' . Yii::t('CommunityInsightsModule.base', 'Private spaces are listed only for the users who can see them.');
+        }
         if ($ranking['total'] > count($ranking['rows'])) {
             $table['note'] .= ' ' . Yii::t('CommunityInsightsModule.base', 'The {count} most active of {total} spaces.', ['count' => count($ranking['rows']), 'total' => $ranking['total']]);
         }

@@ -150,6 +150,8 @@ class DemoDataController extends Controller
         $this->currentSessions($users);
         $this->profiles($users);
         $this->devices($users);
+        // Off by default: the demo shows it on.
+        Yii::$app->getModule('community-insights')->settings->set('recordDevices', 1);
 
         /** @var Module $module */
         $module = Yii::$app->getModule('community-insights');
@@ -179,6 +181,8 @@ class DemoDataController extends Controller
         $users = User::find()->where(['like', 'username', 'demo%', false])->orWhere(['id' => 1])->all();
         $this->profiles($users);
         $this->devices($users);
+        // Off by default: the demo shows it on.
+        Yii::$app->getModule('community-insights')->settings->set('recordDevices', 1);
         $this->spreadMemberships();
         $module->settings->delete('lastCompletedDay');
         (new Snapshot($module))->run();

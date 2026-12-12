@@ -1,6 +1,17 @@
 Changelog
 =========
 
+1.0.3 (December 12, 2026)
+-------------------------
+- **Security**: the settings and the rebuild of the history need the permission *Manage modules*. In 1.0.0 to 1.0.2 a user with only *See admin information* could open and use them, although the tab was hidden.
+- **Security**: the activity by space (Spaces tab and Excel export), new in 1.0.2, lists only the spaces the viewer can see; private spaces appear only for their members and for *Manage spaces*. The export of the console lists every space.
+- **Privacy**: the recording of devices and browsers is off until it is switched on in the settings. After an update from 1.0.2 it stays on only if the settings were saved with it on.
+- Accessibility: tabs and periods are plain links with `aria-current`, the charts show the keyboard focus, and the values reached with the arrow keys are read by screen readers.
+- Small screens: the buttons of the periods go on more lines instead of making the page scroll sideways.
+- The heading of the module page can be translated; the empty English translation file is gone (English is the source language).
+- Documentation: the definitions of the figures are in MANUAL.md; design, tests and development environment in DEVELOPER.md (METRICS.md and DESIGN.md are gone).
+- Marketplace: shorter description, 8 screenshots, unused files removed from the package.
+
 1.0.2 (December 11, 2026)
 -------------------------
 The tags v1.1.0 and v1.1.2 on GitHub were published by mistake and withdrawn: this version contains all of them.
@@ -21,7 +32,7 @@ The tags v1.1.0 and v1.1.2 on GitHub were published by mistake and withdrawn: th
 1.0.1 (December 5, 2026)
 ------------------------
 - *Authors among the active* (Engagement tab) never shows more than 100%: authors who write without a web session (API, email, console) are not among the active users.
-- Documentation: the table of the engagement metrics in METRICS.md was split by a paragraph.
+- Documentation: the table of the engagement metrics was split by a paragraph.
 
 1.0.0 (December 4, 2026)
 ------------------------
@@ -39,5 +50,5 @@ First version.
 - **Warnings** when sessions are not in the database, when the cron jobs or the queue do not run, and while the history is rebuilt.
 - **Permissions**: figures with *See admin information*, settings with *Manage modules*.
 - Console commands (`community-insights/status`, `sample`, `snapshot`, `backfill`, `export`).
-- Tables created with the collation of HumHub; only aggregated figures are stored and shown.
+- Tables created with the collation of HumHub; only aggregated figures are shown and exported. Besides the aggregated figures, the active days of each user (user and day only) are stored for 62 days, to count nobody twice.
 - Translations: English, Italian, German, French, Spanish, Portuguese and Chinese (simplified).

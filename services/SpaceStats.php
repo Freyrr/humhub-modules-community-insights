@@ -33,34 +33,62 @@ class SpaceStats
      * One row per space, the most active first: name, members now, new
      * members, content, comments, likes and authors of the period.
      *
+     * Only the spaces the current user can see, as HumHub decides it: a
+     * private space is listed for its members and for who may manage
+     * spaces. $allSpaces lists every space whoever asks (the console).
+     *
      * @return array{rows: array<int, array>, links: array<int, string>, total: int}
      */
-    public function ranking(): array
+    public function ranking(bool $allSpaces = false): array
+    {
+        $spaces = $this->activityBySpace();
+        if (!$allSpaces) {
+            // After the cache, which is shared by all the users, and before
+            // the limit: the list of one user is never shown to another.
+            $visible = array_flip(array_map('intval', Space::find()->visible()->select('space.id')->column()));
+            $spaces = array_values(array_filter($spaces, static fn(array $one) => isset($visible[$one['id']])));
+        }
+        $listed = array_slice($spaces, 0, self::MAX_SPACES);
+
+        return [
+            'rows' => array_column($listed, 'row'),
+            'links' => array_map(fn(array $one) => Url::to(['/community-insights/space/index', 'cguid' => $one['guid'], 'range' => $this->series->range]), $listed),
+            'total' => count($spaces),
+        ];
+    }
+
+    /**
+     * Every space with its figures, the most active first, whoever asks:
+     * filter it before showing it (see ranking()).
+     *
+     * @return array<int, array{id: int, guid: string, activity: int, row: array}>
+     */
+    private function activityBySpace(): array
     {
         // Several grouped queries over content, comments and likes (whose
         // creation date has no index in HumHub): kept for a few minutes,
         // per period and day, so that opening the tab again costs nothing.
         $seconds = $this->cacheSeconds();
         if ($seconds <= 0) {
-            return $this->readRanking();
+            return $this->readActivityBySpace();
         }
-        $key = ['community-insights.space-ranking', $this->series->range, $this->series->from, $this->series->lastComplete, Yii::$app->language];
+        $key = ['community-insights.space-activity', $this->series->range, $this->series->from, $this->series->lastComplete];
         try {
             $cached = Yii::$app->cache->get($key);
-            if (is_array($cached) && isset($cached['rows'], $cached['links'], $cached['total'])) {
+            if (is_array($cached)) {
                 return $cached;
             }
         } catch (\Throwable $e) {
             Yii::error($e, 'community-insights');
         }
-        $ranking = $this->readRanking();
+        $spaces = $this->readActivityBySpace();
         try {
-            Yii::$app->cache->set($key, $ranking, $seconds);
+            Yii::$app->cache->set($key, $spaces, $seconds);
         } catch (\Throwable $e) {
             Yii::error($e, 'community-insights');
         }
 
-        return $ranking;
+        return $spaces;
     }
 
     /**
@@ -74,9 +102,9 @@ class SpaceStats
     }
 
     /**
-     * @return array{rows: array<int, array>, links: array<int, string>, total: int}
+     * @return array<int, array{id: int, guid: string, activity: int, row: array}>
      */
-    private function readRanking(): array
+    private function readActivityBySpace(): array
     {
         $spaces = (new Query())
             ->select(['id', 'guid', 'name'])
@@ -94,6 +122,7 @@ class SpaceStats
         foreach ($spaces as $space) {
             $id = (int)$space['id'];
             $rows[] = [
+                'id' => $id,
                 'guid' => (string)$space['guid'],
                 'activity' => ($content[$id] ?? 0) + ($comments[$id] ?? 0) + ($likes[$id] ?? 0),
                 'row' => [
@@ -108,13 +137,8 @@ class SpaceStats
             ];
         }
         usort($rows, static fn(array $a, array $b) => [$b['activity'], $b['row'][1], $a['row'][0]] <=> [$a['activity'], $a['row'][1], $b['row'][0]]);
-        $rows = array_slice($rows, 0, self::MAX_SPACES);
 
-        return [
-            'rows' => array_column($rows, 'row'),
-            'links' => array_map(fn(array $one) => Url::to(['/community-insights/space/index', 'cguid' => $one['guid'], 'range' => $this->series->range]), $rows),
-            'total' => count($spaces),
-        ];
+        return $rows;
     }
 
     /**

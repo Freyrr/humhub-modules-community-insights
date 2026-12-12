@@ -106,7 +106,8 @@ class InsightsController extends Controller
     /** Exports the figures to CSV or Excel. */
     public function actionExport(): int
     {
-        $file = (new Exporter($this->getModule()))->export($this->tab, $this->range, $this->format);
+        // No user is signed in: who runs the console sees every space.
+        $file = (new Exporter($this->getModule()))->export($this->tab, $this->range, $this->format, null, true);
         $target = $this->output !== '' ? $this->output : $file['name'];
         if (!rename($file['path'], $target)) {
             $this->stderr('Cannot write ' . $target . PHP_EOL);

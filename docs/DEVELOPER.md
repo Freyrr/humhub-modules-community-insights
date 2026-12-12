@@ -1,6 +1,7 @@
-# Design
+# Developer documentation
 
-How the module records its figures, and why.
+How the module records its figures and why, how to run its tests and the
+development environment.
 
 ## Goals
 
@@ -72,8 +73,8 @@ than now + the stored timeout proves a longer one, which is taken at once
 
 `Controller::EVENT_BEFORE_ACTION` of the web application (class-level, so
 every controller of HumHub and of its modules) calls `Devices::recordRequest()`.
-For a guest, or with the recording switched off (setting `recordDevices`),
-it returns at once. For a signed-in user it compares the day and an MD5 of
+For a guest, or unless the recording is switched on (setting
+`recordDevices`, off by default), it returns at once. For a signed-in user it compares the day and an MD5 of
 the user agent with a note in the session: the same day and browser cost no
 query. A request without a session (a REST token) keeps the same note in
 the cache of HumHub until midnight instead, so an API client does not try
@@ -186,6 +187,21 @@ members by join day), since who left is not kept by HumHub. The page in the spac
 `ViewSpaceInsights` (owner and administrators by default) or *See admin
 information*.
 
+## Access
+
+The module page needs *See admin information* (access rule of
+`AdminController`). The actions `settings` and `rebuild` need *Manage
+modules* too, checked in `beforeAction()`: HumHub accepts a request when
+any of the permission rules matches, so a second rule would not restrict
+anything.
+
+The activity by space names the spaces, so it is filtered with
+`Space::find()->visible()`, the rule HumHub uses for its own lists: private
+spaces only for their members and for *Manage spaces*. The cache holds the
+figures of every space and is shared by all the users; the filter runs
+after it and before the limit of 100 spaces. Only the console export,
+which has no user, asks for every space (`$allSpaces`).
+
 ## Engagement and signals
 
 The engagement figures (who writes: authors per day, week and month, the
@@ -237,7 +253,9 @@ and tables of each tab; `Exporter` writes the same data with PhpSpreadsheet
 The charts are drawn in SVG by the module's own script
 (`resources/js/humhub.communityInsights.charts.js`): one axis per chart,
 thin lines and columns, a legend for two series or more, a crosshair with
-tooltip, keyboard navigation and a data table under each chart. The
+tooltip, keyboard navigation and a data table under each chart. The drawing
+is an image for screen readers (`role="img"`); the values reached with the
+arrow keys are written in a status region next to it. The
 categorical palette was checked for color vision deficiencies in light and
 dark theme.
 
@@ -283,6 +301,65 @@ Only counts are stored, except the active days (user and day) and the
 devices (user, day and four categories), see above, both deleted after a
 few weeks and with the user. Session IDs and IP addresses are never read;
 the user agent is read at the first request of the day only to reduce it to
-categories, and is never stored. The recording of the devices can be
-switched off. Languages and time zones are read from the profiles and
+categories, and is never stored. The recording of the devices is opt-in:
+off until an administrator switches it on. Languages and time zones are read from the profiles and
 stored only as counts. Exports contain only aggregated figures.
+
+## Running the tests
+
+The tests need Docker. From the module root:
+
+```
+bash tests/bin/run-humhub-tests.sh            # unit and functional
+bash tests/bin/run-humhub-tests.sh unit --keep  # keep the containers for faster reruns
+```
+
+The script starts MariaDB and the official `humhub/humhub:1.19.5` image (which
+ships Codeception and the HumHub test suite), installs the test database,
+gives the database another default collation, enables the module and runs
+the suites.
+
+| Test class | What it covers |
+|---|---|
+| `unit/MigrationTest` | Collation of the "user" table (not the database default), engine, keys |
+| `unit/SamplerTest` | Users online, active users, guests, users active per day, interval |
+| `unit/SnapshotTest` | Totals, what was created per day, active users, users online per day, cleanup |
+| `unit/DailyStoreTest` | Writing the daily values: measured values win over rebuilt ones |
+| `unit/BackfillTest` | Rebuild of the history, measured values kept, rebuild again, repeated requests, failures |
+| `unit/SeriesTest` | Days, weeks and months, totals carried forward, flows, peaks and averages |
+| `unit/EngagementTest` | Authors, concentration, spaces alive, returns, cohorts |
+| `unit/SignalsTest` | The traffic lights of the Overview |
+| `unit/ReportTest` | The figures of the tabs |
+| `unit/InteractionsTest` | Messages, reports, friendships; modules missing, disabled or broken |
+| `unit/SpaceStatsTest` | Activity by space, private spaces listed only for who can see them (page, cache and export), statistics of a space, permission defaults |
+| `unit/DevicesTest` | Device, access, browser and system; consistency of the sums between device, access and their cross table; unknown values, opt-in, cleanup, languages and time zones, errors |
+| `unit/ExporterTest` | Data of every tab, CSV and Excel export |
+| `unit/FileCategoryTest` | Types of files |
+| `unit/ConsoleCommandsTest` | The console commands |
+| `unit/ConfigureFormTest` | Defaults, validation and saving of the settings |
+| `functional/AdminAccessCest` | Menu, tabs, settings, export and access rights, also of a user with only *See admin information* |
+| `functional/SpaceAccessCest` | The statistics page of a space and who can open it |
+
+## Development environment
+
+`tests/docker-compose.yml` runs a HumHub at http://localhost:8082 with the
+module mounted read-only. From the module root:
+
+```
+bash tests/bin/dev-setup.sh           # install HumHub and enable the module
+bash tests/bin/dev-setup.sh --reset   # start over from empty volumes
+python tests/bin/take-screenshots.py  # Marketplace screenshots; needs Chrome and selenium
+python tests/bin/make-module-image.py # resources/module_image.png; needs Pillow
+```
+
+The script also adds demo data (`tests/bin/DemoDataController.php`, never
+shipped): 60 users, 5 spaces, 400 posts with comments and likes and 300
+files spread over two years, a month of users online and of devices,
+languages and time zones, then rebuilds the history. On an environment
+filled by an older version, `php yii community-insights-demo/devices` adds
+only the devices, languages and time zones. Private messages, reports and
+friendships need the modules Mail and Reported Content in `/data/modules`. The admin account is in the script (local development data only).
+
+`python tests/bin/build-marketplace-zip.py` builds `community-insights.zip`
+for the HumHub Marketplace, without the development tools of `tests/bin` and
+the Italian screenshots (`resources/screenshots/it`).

@@ -32,6 +32,13 @@ class DevicesTest extends InsightsTestCase
     private const LINUX_OPERA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 OPR/115.0.0.0';
     private const CHROMEBOOK = 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
+    protected function _before()
+    {
+        parent::_before();
+        // Off by default (see testTheRecordingIsOptIn()).
+        $this->module()->settings->set(Devices::SETTING_ENABLED, 1);
+    }
+
     public function testUserAgentsAreReducedToCategories(): void
     {
         $cases = [
@@ -277,6 +284,24 @@ class DevicesTest extends InsightsTestCase
         $enabled = (int)(new Query())->from('user')->where(['status' => 1])->count();
         $this->assertSame($enabled, array_sum(array_column($tables['users-language']['rows'], 1)));
         $this->assertSame($enabled, array_sum(array_column($tables['users-timezone']['rows'], 1)));
+    }
+
+    public function testTheRecordingIsOptIn(): void
+    {
+        $this->module()->settings->delete(Devices::SETTING_ENABLED);
+        $this->assertFalse((new Devices($this->module()))->isEnabled());
+        $form = new ConfigureForm($this->module());
+        $this->assertSame(0, $form->recordDevices);
+        // Saving the other settings does not switch it on.
+        $this->assertTrue($form->save());
+        $this->assertFalse((new Devices($this->module()))->isEnabled());
+        $online = (new Report('30d', $this->module()))->tab(Report::TAB_ONLINE);
+        $this->assertSame([], $online['tables']);
+        $this->assertSame('info', $online['alerts'][0]['level']);
+
+        $form->recordDevices = 1;
+        $this->assertTrue($form->save());
+        $this->assertTrue((new Devices($this->module()))->isEnabled());
     }
 
     public function testRecordingCanBeSwitchedOff(): void

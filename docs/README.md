@@ -20,9 +20,10 @@ members use a phone or a computer?
   daily peak and average, and the average by weekday and hour.
 - **Devices and browsers**: the signed-in users per day by device
   (computer, smartphone, tablet) and by access (browser or HumHub app),
-  the two together, and the browsers and systems of the last 30 days. Recorded once a day per user as categories only (no
-  user agent, no IP address), kept per user for 35 days, and it can be
-  switched off.
+  the two together, and the browsers and systems of the last 30 days.
+  Off until it is switched on in the settings; recorded once a day per user
+  as categories only (no user agent, no IP address), kept per user for 35
+  days.
 - **Daily, weekly and monthly active users** and their ratio
   (*stickiness*), counted without counting anybody twice.
 - **Engagement**: who writes, not only who reads. Authors per day, week
@@ -62,10 +63,10 @@ members use a phone or a computer?
   counting anybody twice (active days, devices) are deleted after some
   weeks; no IP address and no user agent is stored.
 - **Access for community managers**: the figures need the permission
-  *See admin information*, the settings the permission *Manage modules*.
+  *See admin information*, the settings the permission *Manage modules* too.
 - Console commands for status, sample, daily run, rebuild and export.
 - English, Italian, German, French, Spanish, Portuguese and Chinese (simplified).
 
-See [INSTALLATION.md](INSTALLATION.md), [MANUAL.md](MANUAL.md),
-[METRICS.md](METRICS.md) for the definition of every figure, and
-[DESIGN.md](DESIGN.md) for how the module works.
+See [INSTALLATION.md](INSTALLATION.md), [MANUAL.md](MANUAL.md) (also for
+the definition of every figure) and [DEVELOPER.md](DEVELOPER.md) for how
+the module works.

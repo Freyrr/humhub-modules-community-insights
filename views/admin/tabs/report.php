@@ -72,7 +72,7 @@ $noData = Yii::t('CommunityInsightsModule.base', 'No data yet. The module record
     <?php endforeach; ?>
 </div>
 
-<div class="row">
+<div class="row ci-charts">
     <?php foreach ($data['charts'] as $chart): ?>
         <?php
         $config = [
@@ -95,7 +95,7 @@ $noData = Yii::t('CommunityInsightsModule.base', 'No data yet. The module record
                 <?php if ($empty): ?>
                     <p class="text-body-secondary ci-chart-empty"><?= $noData ?></p>
                 <?php else: ?>
-                    <div class="ci-chart" role="img" aria-label="<?= Html::encode($chart['title']) ?>" data-ci-chart="<?= Html::encode(Json::encode($config)) ?>"></div>
+                    <div class="ci-chart" data-ci-label="<?= Html::encode($chart['title']) ?>" data-ci-chart="<?= Html::encode(Json::encode($config)) ?>"></div>
                     <?php if ($chart['note'] !== null): ?>
                         <p class="ci-chart-note text-body-secondary small"><?= Html::encode($chart['note']) ?></p>
                     <?php endif; ?>

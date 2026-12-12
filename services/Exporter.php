@@ -51,12 +51,13 @@ class Exporter
      * Writes the export to a temporary file.
      *
      * @param string $tab a tab of Report::TABS, or "all" (Excel only)
+     * @param bool $allSpaces list the private spaces too (see Report)
      * @return array{path: string, name: string} the file and the name to give it
      */
-    public function export(string $tab, string $range, string $format, ?int $now = null): array
+    public function export(string $tab, string $range, string $format, ?int $now = null, bool $allSpaces = false): array
     {
         $format = $format === self::FORMAT_XLSX || $tab === 'all' ? self::FORMAT_XLSX : self::FORMAT_CSV;
-        $report = new Report($range, $this->module, $now);
+        $report = new Report($range, $this->module, $now, $allSpaces);
         $tabs = $tab === 'all' ? Report::TABS : [in_array($tab, Report::TABS, true) ? $tab : Report::TAB_OVERVIEW];
 
         $spreadsheet = new Spreadsheet();

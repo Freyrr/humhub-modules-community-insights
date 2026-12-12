@@ -15,7 +15,7 @@ use Yii;
 /**
  * The metrics recorded in the daily table, with how they are summed up over
  * a week or a month and their labels. The definitions are documented in
- * docs/METRICS.md.
+ * docs/MANUAL.md (Definition of the figures).
  */
 class Metrics
 {

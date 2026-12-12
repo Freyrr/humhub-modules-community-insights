@@ -7,12 +7,15 @@
 namespace communityInsights\unit;
 
 use communityInsights\InsightsTestCase;
+use humhub\modules\admin\permissions\SeeAdminInformation;
 use humhub\modules\communityInsights\permissions\ViewSpaceInsights;
+use humhub\modules\communityInsights\services\Exporter;
 use humhub\modules\communityInsights\services\Report;
 use humhub\modules\communityInsights\services\Series;
 use humhub\modules\communityInsights\services\SpaceStats;
 use humhub\modules\content\models\Content;
 use humhub\modules\space\models\Space;
+use PhpOffice\PhpSpreadsheet\Reader\Xlsx;
 use Yii;
 use yii\db\Query;
 
@@ -55,7 +58,7 @@ class SpaceStatsTest extends InsightsTestCase
         $members = (int)(new Query())->from('space_membership')->where(['space_id' => $space->id, 'status' => 3])->count();
 
         $stats = new SpaceStats(new Series('30d', strtotime(self::NOW)));
-        $ranking = $stats->ranking();
+        $ranking = $stats->ranking(true);
 
         // The most active first: name, members, new members, content, comments, likes, authors.
         $this->assertSame([$space->name, $members, 1, 2, 1, 1, 3], $ranking['rows'][0]);
@@ -131,13 +134,78 @@ class SpaceStatsTest extends InsightsTestCase
         $series = new Series('30d', strtotime(self::NOW));
 
         $this->module()->spaceRankingCacheSeconds = 300;
-        $first = (new SpaceStats($series))->ranking();
+        $first = (new SpaceStats($series))->ranking(true);
         Yii::$app->db->createCommand()->update('content', ['created_at' => '2026-02-10 10:00:00'], ['id' => $content])->execute();
-        $this->assertSame($first, (new SpaceStats($series))->ranking(), 'Read from the cache');
+        $this->assertSame($first, (new SpaceStats($series))->ranking(true), 'Read from the cache');
 
         $this->module()->spaceRankingCacheSeconds = 0;
-        $this->assertNotSame($first, (new SpaceStats($series))->ranking(), 'Read again without the cache');
+        $this->assertNotSame($first, (new SpaceStats($series))->ranking(true), 'Read again without the cache');
         Yii::$app->cache->flush();
+    }
+
+    public function testPrivateSpacesAreListedOnlyForWhoCanSeeThem(): void
+    {
+        // The fixtures have one private space; User2 is not a member.
+        $hidden = Space::findOne(['visibility' => Space::VISIBILITY_NONE]);
+        $this->assertNotNull($hidden);
+        Yii::$app->db->createCommand()->delete('space_membership', ['space_id' => $hidden->id, 'user_id' => 3])->execute();
+        $every = (int)Space::find()->where(['status' => [Space::STATUS_ENABLED, Space::STATUS_ARCHIVED]])->count();
+        $series = new Series('30d', strtotime(self::NOW));
+        $names = static fn(array $ranking) => array_map(static fn(array $row) => $row[0], $ranking['rows']);
+
+        // The cache is shared by all the users: the administrator fills it.
+        foreach ([300, 0] as $seconds) {
+            $this->module()->spaceRankingCacheSeconds = $seconds;
+            Yii::$app->cache->flush();
+            self::becomeUser('Admin');
+            $ranking = (new SpaceStats($series))->ranking();
+            $this->assertContains($hidden->name, $names($ranking));
+            $this->assertSame($every, $ranking['total']);
+
+            self::becomeUser('User2');
+            self::setGroupPermission(3, SeeAdminInformation::class);
+            $ranking = (new SpaceStats($series))->ranking();
+            $this->assertNotContains($hidden->name, $names($ranking), "Cache of $seconds seconds");
+            $this->assertStringNotContainsString($hidden->guid, implode(' ', $ranking['links']));
+            $this->assertNotEmpty($ranking['rows']);
+            $this->assertSame(count($ranking['rows']), count($ranking['links']));
+            // Not even their number.
+            $this->assertSame($every - 1, $ranking['total']);
+        }
+
+        // The page and the export of every tab use the same list.
+        $tables = array_column((new Report('30d', $this->module()))->tab(Report::TAB_SPACES)['tables'], null, 'id');
+        $this->assertNotContains($hidden->name, array_column($tables['spaces-activity']['rows'], 0));
+        $this->assertNotContains($hidden->name, $this->exported(false));
+        $this->assertContains($hidden->name, $this->exported(true), 'The console exports every space');
+
+        // A member of the private space sees it.
+        Yii::$app->db->createCommand()->insert('space_membership', ['space_id' => $hidden->id, 'user_id' => 3, 'status' => 3, 'group_id' => 'member'])->execute();
+        $this->assertContains($hidden->name, $names((new SpaceStats($series))->ranking()));
+
+        // Nobody signed in: no private space.
+        self::logout();
+        $this->assertNotContains($hidden->name, $names((new SpaceStats($series))->ranking()));
+    }
+
+    /**
+     * Every text in the workbook of all the tabs.
+     *
+     * @return string[]
+     */
+    private function exported(bool $allSpaces): array
+    {
+        $file = (new Exporter($this->module()))->export('all', '30d', Exporter::FORMAT_XLSX, null, $allSpaces);
+        $texts = [];
+        foreach ((new Xlsx())->load($file['path'])->getAllSheets() as $sheet) {
+            $rows = $sheet->toArray();
+            array_walk_recursive($rows, static function ($value) use (&$texts) {
+                $texts[] = (string)$value;
+            });
+        }
+        unlink($file['path']);
+
+        return $texts;
     }
 
     public function testTheSpacesTabListsTheSpacesWithLinks(): void

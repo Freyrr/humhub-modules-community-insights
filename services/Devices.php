@@ -43,7 +43,7 @@ class Devices
     ];
     public const SYSTEMS = ['windows', 'macos', 'ios', 'android', 'linux', 'chromeos', 'other'];
 
-    /** Setting: record the devices (1, default) or not (0). */
+    /** Setting: record the devices (1) or not (0, default). */
     public const SETTING_ENABLED = 'recordDevices';
     /** Setting: the first day with devices recorded (Y-m-d). */
     public const SETTING_SINCE = 'devicesSince';
@@ -60,7 +60,7 @@ class Devices
 
     public function isEnabled(): bool
     {
-        return (string)$this->module->settings->get(self::SETTING_ENABLED, '1') !== '0';
+        return (string)$this->module->settings->get(self::SETTING_ENABLED, '0') === '1';
     }
 
     /**

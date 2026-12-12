@@ -21,7 +21,7 @@ use yii\helpers\Url;
  * - activeMinutes: a user with a request in the last N minutes counts as active
  * - sampleRetentionDays: days the samples are kept (the daily figures are kept for good)
  * - csvDelimiter: field separator of the CSV export
- * - recordDevices: note the devices and browsers of the signed-in users (1, default) or not (0)
+ * - recordDevices: note the devices and browsers of the signed-in users (1) or not (0, default)
  *
  * State (module settings too, never shown in the form):
  * - firstDay: day the module started recording; days before are rebuilt

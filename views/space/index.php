@@ -25,7 +25,7 @@ InsightsAsset::register($this);
         <p class="text-body-secondary">
             <?= Yii::t('CommunityInsightsModule.base', 'Members, content, comments and likes of this space, read from what exists now: deleted content and the members who left are not counted. Only aggregated figures: nobody is listed by name.') ?>
         </p>
-        <div class="btn-group btn-group-sm mb-3" role="group" aria-label="<?= Yii::t('CommunityInsightsModule.base', 'Period') ?>">
+        <div class="btn-group btn-group-sm ci-periods mb-3" role="group" aria-label="<?= Yii::t('CommunityInsightsModule.base', 'Period') ?>">
             <?php foreach (Series::rangeLabels() as $one => $label): ?>
                 <?= Html::a(Html::encode($label), $space->createUrl('/community-insights/space/index', ['range' => $one]), [
                     'class' => 'btn ' . ($one === $range ? 'btn-primary' : 'btn-light'),

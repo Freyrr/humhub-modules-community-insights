@@ -1,8 +1,8 @@
 {
     "id": "community-insights",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "name": "Community Insights",
-    "description": "Statistics of the community for administrators: users online every few minutes, daily, weekly and monthly active users, who writes (authors, concentration, spaces alive, cohorts), users, spaces, content of every type and files by type, now and over time; the activity of each space, with a statistics page in every space for its administrators; private messages, reported content and friendships when their modules are installed; devices, browsers, languages and time zones of the users. The history is recorded every day in tables of the module and, on installation, rebuilt from the creation dates already in HumHub. Signals read the trends as traffic lights. Charts, tables, CSV and Excel export, console commands. Only aggregated figures are shown: nobody is listed by name.",
+    "description": "See how your community grows and how it is used: users online, active users, who writes, content, files and spaces, now and over time. The history is recorded every day and, on installation, rebuilt from the first day of the platform. Administrators get charts, tables and CSV or Excel exports, and every space has its own statistics page. Only aggregated figures are shown: nobody is listed by name.",
     "humhub": {
         "minVersion": "1.19"
     },
@@ -32,10 +32,8 @@
         "resources/screenshots/online.png",
         "resources/screenshots/content.png",
         "resources/screenshots/interactions.png",
-        "resources/screenshots/files.png",
         "resources/screenshots/spaces.png",
-        "resources/screenshots/space.png",
-        "resources/screenshots/settings.png"
+        "resources/screenshots/space.png"
     ],
     "homepage": "https://github.com/Freyrr/humhub-modules-community-insights",
     "authors": [
