@@ -7,18 +7,18 @@ The module records three kinds of figures:
 - **Users online**, counted every few minutes from the sessions of HumHub
   while the cron job of HumHub runs (`php yii cron/run`, every minute).
 - **Devices and browsers** of the signed-in users, only when switched on in
-  the settings: noted at their first request of the day (see [Devices and browsers](#devices-and-browsers)).
+  the settings: noted at their first request of the day (see *Devices and browsers*).
 - **Daily figures** (totals and what was created), recorded once a day by
   the daily cron job of HumHub through its queue.
 
 On installation it also rebuilds the history from the creation dates kept
 by HumHub, so the charts go back to the start of the platform from the
-first day (see [Rebuilt values](#rebuilt-values)).
+first day (see *Rebuilt values*).
 
 The figures are in **Administration → Community Insights**. The page needs
 the permission *See admin information*; the Settings tab and the rebuild of
 the history need *Manage modules* too. The figures of each space are also in
-the space itself (see [Statistics of a space](#statistics-of-a-space)).
+the space itself (see *Statistics of a space*).
 
 ## Tabs
 
@@ -189,7 +189,7 @@ the peak "at 14:00" of the platform, not of their own clock.
 - **Show the data** under each chart opens the same figures as a table.
 - Rebuilt values are drawn dashed (lines) or lighter (columns), and marked
   with `*` in the tables: the days before the module was installed and the
-  days its daily run missed (see [Rebuilt values](#rebuilt-values)).
+  days its daily run missed (see *Rebuilt values*).
   Under the charts a small print always tells on which day the recording
   started: everything before that day is either rebuilt (marked) or absent —
   active and online users, returns after an absence and the cohorts cannot
@@ -259,7 +259,7 @@ and times are those of the platform. Nobody is listed by name.
 
 ## Settings
 
-![Settings](../resources/screenshots/settings.png)
+![Settings](https://raw.githubusercontent.com/Freyrr/humhub-modules-community-insights/main/resources/screenshots/settings.png)
 
 | Setting | Default | Notes |
 |---|---|---|
@@ -546,7 +546,7 @@ for 5 minutes (`spaceRankingCacheSeconds`).
 
 ### Files
 
-![Files tab](../resources/screenshots/files.png)
+![Files tab](https://raw.githubusercontent.com/Freyrr/humhub-modules-community-insights/main/resources/screenshots/files.png)
 
 The dimension is the type of the file: `image`, `video`, `audio`, `pdf`,
 `document` (Office and OpenDocument files, CSV), `archive`, `text`, `other`.

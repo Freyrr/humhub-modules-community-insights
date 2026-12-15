@@ -67,6 +67,6 @@ members use a phone or a computer?
 - Console commands for status, sample, daily run, rebuild and export.
 - English, Italian, German, French, Spanish, Portuguese and Chinese (simplified).
 
-See [INSTALLATION.md](INSTALLATION.md), [MANUAL.md](MANUAL.md) (also for
-the definition of every figure) and [DEVELOPER.md](DEVELOPER.md) for how
+See `INSTALLATION.md`, `MANUAL.md` (also for
+the definition of every figure) and `DEVELOPER.md` for how
 the module works.
