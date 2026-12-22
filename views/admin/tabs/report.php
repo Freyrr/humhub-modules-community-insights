@@ -25,6 +25,7 @@ $format = static function ($value, string $unit) use ($formatter): string {
         'percent' => $formatter->asInteger($value) . ' %',
         'decimal' => $formatter->asDecimal($value, 1),
         'text' => Html::encode($value),
+        'date' => Html::encode($formatter->asDate($value, 'medium')),
         default => $formatter->asInteger($value),
     };
 };
@@ -205,13 +206,13 @@ $noData = Yii::t('CommunityInsightsModule.base', 'No data yet. The module record
             <thead>
             <tr>
                 <?php foreach ($table['columns'] as $i => $column): ?>
-                    <th scope="col"<?= $table['formats'][$i] === 'text' ? '' : ' class="text-end"' ?>><?= Html::encode($column) ?></th>
+                    <th scope="col"<?= in_array($table['formats'][$i], ['text', 'date'], true) ? '' : ' class="text-end"' ?>><?= Html::encode($column) ?></th>
                 <?php endforeach; ?>
             </tr>
             </thead>
             <tbody>
             <?php if ($table['rows'] === []): ?>
-                <tr><td colspan="<?= count($table['columns']) ?>" class="text-body-secondary"><?= $noData ?></td></tr>
+                <tr><td colspan="<?= count($table['columns']) ?>" class="text-body-secondary"><?= isset($table['empty']) ? Html::encode($table['empty']) : $noData ?></td></tr>
             <?php endif; ?>
             <?php foreach ($table['rows'] as $r => $row): ?>
                 <tr>
@@ -220,7 +221,7 @@ $noData = Yii::t('CommunityInsightsModule.base', 'No data yet. The module record
                         <?php if ($i === 0 && isset($table['links'][$r])): ?>
                             <?php $cell = Html::a($cell, $table['links'][$r]); ?>
                         <?php endif; ?>
-                        <td<?= $table['formats'][$i] === 'text' ? '' : ' class="text-end"' ?>><?= $cell ?></td>
+                        <td<?= in_array($table['formats'][$i], ['text', 'date'], true) ? '' : ' class="text-end"' ?>><?= $cell ?></td>
                     <?php endforeach; ?>
                 </tr>
             <?php endforeach; ?>

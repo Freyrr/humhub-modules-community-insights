@@ -132,4 +132,33 @@ class SeriesTest extends InsightsTestCase
     {
         $this->assertSame(Series::RANGE_30D, (new Series('forever', self::now()))->range);
     }
+
+    public function testTheLast12MonthsStartWithAWholeWeek(): void
+    {
+        // Opened on a Sunday: 364 days before is a Sunday too.
+        $series = new Series(Series::RANGE_1Y, strtotime('2026-12-06 12:00:00'));
+        $this->assertSame('2025-12-01', $series->from);
+        $this->assertSame($series->from, $series->buckets()[0]['start']);
+
+        $this->value('2025-12-01', Metrics::USERS_NEW, 3);
+        $this->value('2025-12-07', Metrics::USERS_NEW, 1);
+        $this->assertSame(4, $series->sum(Metrics::USERS_NEW)['values'][0]);
+    }
+
+    public function testATotalAtTheEndOfADay(): void
+    {
+        $series = new Series(Series::RANGE_30D, self::now());
+        $this->assertNull($series->totalAt(Metrics::CONTENT_TOTAL, '2026-11-02'));
+
+        // Rebuilt from the first day: nothing existed before.
+        $this->value('2026-10-01', Metrics::CONTENT_TOTAL, 10, 'a', DailyValue::SOURCE_REBUILT);
+        $this->value('2026-10-05', Metrics::CONTENT_TOTAL, 4, 'b', DailyValue::SOURCE_REBUILT);
+        $this->assertSame(0, $series->totalAt(Metrics::CONTENT_TOTAL, '2026-09-30'));
+        $this->assertSame(10, $series->totalAt(Metrics::CONTENT_TOTAL, '2026-10-04'));
+        $this->assertSame(14, $series->totalAt(Metrics::CONTENT_TOTAL, '2026-10-20'));
+
+        // A measured day is complete: "b" is gone.
+        $this->value('2026-10-21', Metrics::CONTENT_TOTAL, 11, 'a');
+        $this->assertSame(11, $series->totalAt(Metrics::CONTENT_TOTAL, '2026-10-25'));
+    }
 }

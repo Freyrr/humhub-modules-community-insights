@@ -23,7 +23,6 @@ use yii\db\Query;
  * 'stacked' => bool, 'labels' => string[], 'keys' => string[],
  * 'series' => [['key', 'label', 'values' => (int|null)[], 'rebuilt' => bool[], 'partial' => bool]],
  *  'incomplete' => index of a period not ended yet or -1, 'note' => ?string].
- * rebuiltUntil is the index of the last rebuilt value, -1 if none.
  */
 class Report
 {
@@ -126,8 +125,11 @@ class Report
     {
         $s = $this->series;
         $status = $s->get(Metrics::USERS_STATUS, array_values(Metrics::USER_STATUSES));
-        $dau = $s->latest(Metrics::ACTIVE_DAY);
-        $mau = $s->latest(Metrics::ACTIVE_MONTH);
+        // Of the last day with both: today has no value yet, and the last
+        // point of a week or a month is an average.
+        $active = $s->lastDayWith([Metrics::ACTIVE_DAY, Metrics::ACTIVE_MONTH]);
+        $dau = $active[Metrics::ACTIVE_DAY] ?? null;
+        $mau = $active[Metrics::ACTIVE_MONTH] ?? null;
         $rows = [];
         foreach ($status as $dimension => $one) {
             $values = $one['values'];
@@ -629,6 +631,7 @@ class Report
             ],
             'tables' => [
                 $this->spaceActivity(),
+                $this->spacesToFollow(),
                 $this->table('spaces-status', Metrics::label(Metrics::SPACES_STATUS),
                     [Yii::t('CommunityInsightsModule.base', 'Status'), Yii::t('CommunityInsightsModule.base', 'Spaces')], ['text', 'count'],
                     $rows($s->get(Metrics::SPACES_STATUS, array_values(Metrics::SPACE_STATUSES)), Metrics::SPACES_STATUS)),
@@ -667,6 +670,52 @@ class Report
         $minutes = (int)ceil($stats->cacheSeconds() / 60);
         if ($minutes > 0) {
             $table['note'] .= ' ' . Yii::t('CommunityInsightsModule.base', 'Read again every {minutes} minutes.', ['minutes' => $minutes]);
+        }
+
+        return $table;
+    }
+
+    /**
+     * The spaces silent or losing activity in the last 30 days, whatever the
+     * period; the name opens the statistics of the space. An error here
+     * leaves the other tables alone.
+     */
+    private function spacesToFollow(): array
+    {
+        $days = ['days' => SpaceStats::FOLLOW_DAYS];
+        $table = $this->table('spaces-follow', Yii::t('CommunityInsightsModule.base', 'Spaces to follow'), [
+            Yii::t('CommunityInsightsModule.base', 'Space'),
+            Yii::t('CommunityInsightsModule.base', 'Reason'),
+            Yii::t('CommunityInsightsModule.base', 'Last content'),
+            Yii::t('CommunityInsightsModule.base', 'Members'),
+            Yii::t('CommunityInsightsModule.base', 'Activity, last {days} days', $days),
+            Yii::t('CommunityInsightsModule.base', 'Activity, {days} days before', $days),
+        ], ['text', 'text', 'date', 'count', 'count', 'count'], []);
+        try {
+            $list = (new SpaceStats($this->series))->toFollow($this->allSpaces);
+        } catch (\Throwable $e) {
+            Yii::error($e, 'community-insights');
+            $table['empty'] = Yii::t('CommunityInsightsModule.base', 'The figures cannot be read. The error was logged.');
+
+            return $table;
+        }
+        foreach ($list['rows'] as $row) {
+            $row[1] = match ($row[1]) {
+                SpaceStats::FOLLOW_NEVER => Yii::t('CommunityInsightsModule.base', 'Never any content'),
+                SpaceStats::FOLLOW_SILENT => Yii::t('CommunityInsightsModule.base', 'No content for {days} days', $days),
+                default => Yii::t('CommunityInsightsModule.base', 'Activity at half or less'),
+            };
+            $table['rows'][] = $row;
+        }
+        $table['links'] = $list['links'];
+        $table['empty'] = Yii::t('CommunityInsightsModule.base', 'No space to follow: none is silent or losing activity.');
+        $table['note'] = Yii::t('CommunityInsightsModule.base', 'Active spaces that may need attention, whatever the period selected: nothing published for {days} days, or half of the content, comments and likes of the {days} days before, or less (when there were at least {min}). Archived spaces and the ones created in the last {days} days are left out. The ones that lost most come first.',
+            $days + ['min' => SpaceStats::FOLLOW_MIN_ACTIVITY]);
+        if (!$this->allSpaces) {
+            $table['note'] .= ' ' . Yii::t('CommunityInsightsModule.base', 'Private spaces are listed only for the users who can see them.');
+        }
+        if ($list['total'] > count($list['rows'])) {
+            $table['note'] .= ' ' . Yii::t('CommunityInsightsModule.base', 'The first {count} of {total} spaces.', ['count' => count($list['rows']), 'total' => $list['total']]);
         }
 
         return $table;
@@ -905,29 +954,35 @@ class Report
 
     /**
      * "+12 in the period (+9 before)" for a total: the last value minus
-     * the first of the period, against the same difference of the period
-     * of the same length just before. "Since the start" has no period
-     * before.
+     * the one at the end of the day before the period, so that the first day
+     * counts too, against the same difference of the same number of days
+     * just before. "Since the start" has no period before.
      */
     private function change(string $metric): ?string
     {
         $values = array_values(array_filter($this->series->sum($metric)['values'], 'is_int'));
-        if (count($values) < 2) {
+        if ($values === []) {
             return null;
         }
-        $change = end($values) - $values[0];
+        $dayBefore = date('Y-m-d', strtotime($this->series->from . ' -1 day'));
+        $start = $this->series->totalAt($metric, $dayBefore);
+        if ($start === null && count($values) < 2) {
+            return null;
+        }
+        // Recorded for the first time within the period: from that value.
+        $change = end($values) - ($start ?? $values[0]);
         $formatted = $this->formatChange($metric, $change);
         $inPeriod = Yii::t('CommunityInsightsModule.base', '{change} in the period', ['change' => $formatted]);
 
-        if ($this->series->range === Series::RANGE_ALL) {
+        if ($this->series->range === Series::RANGE_ALL || !$start) {
             return $inPeriod;
         }
-        $before = new Series($this->series->range, strtotime($this->series->from) - 86400);
-        $previousValues = array_values(array_filter($before->sum($metric)['values'], 'is_int'));
-        if (count($previousValues) < 2) {
+        $days = (int)(new \DateTimeImmutable($this->series->from))->diff(new \DateTimeImmutable($this->series->to))->days + 1;
+        $previousStart = $this->series->totalAt($metric, date('Y-m-d', strtotime($dayBefore . ' -' . $days . ' days')));
+        if ($previousStart === null) {
             return $inPeriod;
         }
-        $previous = $this->formatChange($metric, end($previousValues) - $previousValues[0]);
+        $previous = $this->formatChange($metric, $start - $previousStart);
 
         return Yii::t('CommunityInsightsModule.base', '{change} in the period ({before} in the previous one)', [
             'change' => $formatted,

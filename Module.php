@@ -47,7 +47,7 @@ class Module extends \humhub\components\Module
     public const MAX_SAMPLE_RETENTION_DAYS = 730;
     public const CSV_DELIMITERS = [',', ';'];
 
-    /** Session timeout of HumHub (User::$authTimeout of the web application) when unknown. */
+    /** Session timeout assumed until the one of the web application is known: a longer one is then found from the sessions (see Sampler). */
     public const DEFAULT_SESSION_TIMEOUT = 1400;
 
     /**

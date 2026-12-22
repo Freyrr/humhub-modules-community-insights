@@ -17,7 +17,7 @@ use yii\db\Query;
  *
  * HumHub keeps its sessions in the table user_http_session and, at every
  * request, sets their "expire" column to the time of the request plus the
- * session timeout (User::$authTimeout, 1400 seconds by default). So:
+ * session timeout (User::$authTimeout, 4 hours by default). So:
  *
  * - a session is valid while expire > now: its user is "online";
  * - the last request of a session was at expire - timeout: its user is

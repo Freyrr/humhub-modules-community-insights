@@ -1,6 +1,18 @@
 Changelog
 =========
 
+1.0.4 (December 22, 2026)
+-------------------------
+- **Spaces to follow** (Spaces tab and Excel export): the active spaces where nothing was published for 30 days or ever, or whose activity is half of the 30 days before or less, the ones that lost most first. Only the spaces the viewer can see.
+- Fixed: *Stickiness* (Users tab) was always empty with the periods of 30 and 90 days, and at the start of a week or a month with the others. It is now the one of the last complete day, the same in every period.
+- Fixed: the change under the totals ("+12 in the period") left out the first day of the period, or its first week or month with the longer periods. It now starts from the end of the day before.
+- Fixed: with the last 12 months the first week could be cut short and look like a drop. The period now starts on a Monday.
+- Fixed: a rebuild of the history requested while the one of the installation was running did not include the data imported in the meantime on the days already rebuilt.
+- Fixed: who joins or leaves a conversation of the module Mail was counted as a private message and as a sender. The days already recorded by the daily run keep their values; the rebuilt ones are corrected by *Rebuild the history*.
+- Fixed: the activity by space did not list the private spaces to the users with *Manage spaces* who are not members of them, unlike the manual says.
+- Excel export: the *Guide* sheet describes the Interactions tab, and the languages, time zones, devices and activity by space added in 1.0.2, and the spaces to follow.
+- Documentation: the session timeout of HumHub is 4 hours by default, so *online* can mean seen up to 4 hours ago; which figures are recorded but not shown yet.
+
 1.0.3 (December 12, 2026)
 -------------------------
 - **Security**: the settings and the rebuild of the history need the permission *Manage modules*. In 1.0.0 to 1.0.2 a user with only *See admin information* could open and use them, although the tab was hidden.

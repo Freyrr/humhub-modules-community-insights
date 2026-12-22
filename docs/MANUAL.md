@@ -31,13 +31,15 @@ the space itself (see *Statistics of a space*).
 | Content | Content by type, new content by type, comments and likes. |
 | Interactions | Private messages, reported content and friendships, when their modules are there (below). |
 | Files | Number of files and storage used by type, uploads. |
-| Spaces | Total and new spaces, status and visibility, and the activity of each space in the period (members, new members, content, comments, likes, authors), for the spaces the viewer can see; the name of a space opens its statistics. |
+| Spaces | Total and new spaces, status and visibility, and the activity of each space in the period (members, new members, content, comments, likes, authors), for the spaces the viewer can see; the spaces to follow (see *Spaces to follow*); the name of a space opens its statistics. |
 | Settings | The settings and the status of the module. |
 
 Each tab starts with tiles of the current figures; the change shown under
-a tile is the change in the selected period, against the change of the
-period of the same length just before ("+12 in the period (+9 in the
-previous one)").
+a tile is the change in the selected period, from the end of the day before
+it to now, against the change of the period of the same length just before
+("+12 in the period (+9 in the previous one)"). A total recorded for the
+first time within the period changes from that first value: what was there
+before is unknown.
 
 ### Signals
 
@@ -101,7 +103,8 @@ authors more than of its readers:
 Figures of other modules, each shown only when its module is there:
 
 - **Private messages** (module *Mail* / Messenger): messages sent, new
-  conversations, users who sent messages per day.
+  conversations, users who sent messages per day. Who joins or leaves a
+  conversation is not counted as a message.
 - **Reported content** (module *Reported Content*): new reports by reason
   and the reports still open. A report is deleted when an administrator
   handles it: before the recording only the reports still open can be
@@ -160,7 +163,9 @@ of their profile, read when the page opens. *Language of the platform* and
 *Time zone of the platform* are the users who never chose one (they get the
 defaults of *Administration → Settings*). A language HumHub no longer
 offers is shown with its code and *(not available)*, a time zone PHP does
-not know with *(unknown)*. The daily run also records both, for the export.
+not know with *(unknown)*. The export has the same tables, as of the
+moment of the export. The daily run also records both every day; that
+history is kept but not shown yet.
 
 ### Periods
 
@@ -168,7 +173,7 @@ not know with *(unknown)*. The daily run also records both, for the export.
 |---|---|
 | Last 30 days | day |
 | Last 90 days | day |
-| Last 12 months | week (from Monday) |
+| Last 12 months | week (from Monday, whole weeks: it starts on the Monday of the week 364 days ago) |
 | Since the start | month |
 
 Totals use the last value of each week or month; flows (new users, new
@@ -200,7 +205,8 @@ the peak "at 14:00" of the platform, not of their own clock.
   of the point. A user is counted once per line, so the weekly line is
   always above the daily one; the closer they are, the more the same
   people come back every day. *Stickiness* (Users tab) is daily / monthly
-  on the last day: how many of the monthly active users come back every
+  on the last complete day with both, in the last 30 days, whatever the
+  period selected: how many of the monthly active users come back every
   day.
 - **Guests** are sessions without a signed-in user: visitors, but also
   search engines and other bots, which can be most of them on a platform
@@ -236,6 +242,28 @@ appears only for its members and for the users with the permission *Manage
 spaces*. The totals of the tab count every space, without names. The
 export of the console lists every space.
 
+### Spaces to follow
+
+The second table of the Spaces tab, with its own sheet in the Excel
+exports, lists the spaces that may need somebody's attention, with the
+reason, the day of the last content, the members and the activity
+(content, comments and likes) of the last 30 days and of the 30 before:
+
+- *Never any content*, or *No content for 30 days*: nothing published in the
+  last 30 days, today included. Comments and likes on old content do not
+  count as content, but are shown in the activity.
+- *Activity at half or less*: the activity of the last 30 days is half of the
+  30 days before, or less. Only when there were at least 10 before: a drop
+  from 3 to 1 is chance.
+
+The two windows are always these, whatever the period selected, and end
+yesterday. Archived and disabled spaces and the ones created in the last 30
+days are left out. The spaces that lost most come first, then the ones with
+more members; at most 100 are listed. A space that is quiet on purpose
+(an archive, a yearly event) can be archived in HumHub to leave the list.
+Private spaces follow the same rule as in the activity by space. With
+nothing to report the table says so.
+
 ## Export
 
 **Export** at the top right of every tab:
@@ -264,7 +292,7 @@ and times are those of the platform. Nobody is listed by name.
 | Setting | Default | Notes |
 |---|---|---|
 | Count the users online every | 10 minutes | 5, 10, 15, 30 or 60 minutes. The cron job must run every minute. |
-| A user is active with a request in the last | 5 minutes | Users online have a session that has not expired; active users made a request in the last minutes. |
+| A user is active with a request in the last | 5 minutes | Users online have a session that has not expired (with the defaults of HumHub, up to 4 hours after the last request); active users made a request in the last minutes. |
 | Keep the samples of the users online for | 90 days | 7 to 730 days. Used for the last 24 hours and the weekly pattern; daily peak and average are kept for good. |
 | Separator of the CSV export | Comma | Comma or semicolon. |
 | Record the devices and browsers of the signed-in users | Off | On: categories only, no user agent and no IP address. Switched off again, nothing more is noted; what was recorded stays until its cleanup. |
@@ -281,7 +309,7 @@ waits in the queue or runs, the button is disabled and the Status table
 says so; a request that comes anyway (another administrator, the console)
 is not queued twice: one waiting will read the data as they are when it
 starts, one running starts over once at its end, so that data imported in
-the meantime is included. A rebuild that fails is shown as a warning, with
+the meantime is included (the values of the first pass are replaced). A rebuild that fails is shown as a warning, with
 the error in the log of HumHub.
 
 ## Data kept and cleanup
@@ -324,9 +352,10 @@ Set in the configuration of HumHub (`protected/config/common.php`):
   (31 at least for the monthly active users of yesterday).
 - `deviceDayRetentionDays`: days the devices of each user are kept. The
   tables of the last 30 days need 30; the daily counts are kept anyway.
-- `spaceRankingCacheSeconds`: seconds the activity by space of the
-  Spaces tab is kept in the cache of HumHub (it reads comments and likes,
-  whose dates have no index in HumHub: on large platforms it takes time).
+- `spaceRankingCacheSeconds`: seconds the activity by space and the spaces
+  to follow of the Spaces tab are kept in the cache of HumHub (they read
+  comments and likes, whose dates have no index in HumHub: on large
+  platforms it takes time).
   0 reads it at every page.
 - `catchUpDays`: days the daily run goes back to fill days it missed.
 - `maxChartSeries`: content types shown one by one in the charts; the
@@ -404,7 +433,10 @@ yet.
 
 The module reads the sessions of HumHub (`user_http_session`). At every
 request HumHub sets the end of a session to the time of the request plus
-the session timeout (24 minutes by default).
+the session timeout: **4 hours by default** (*Default user idle timeout* in
+*Administration → Users → Settings*). So with the defaults of HumHub a user
+is still *online* up to 4 hours after the last request; *active* is the
+figure of who is using the platform now.
 
 | Metric | Kind | Definition |
 |---|---|---|
@@ -414,11 +446,11 @@ the session timeout (24 minutes by default).
 | `online.max` | Peak | Highest number of users online among the samples of the day. |
 | `online.avg` | Average | Average number of users online over the samples of the day. |
 | `online.active_max` | Peak | Highest number of active users. |
-| `online.guests_max` | Peak | Highest number of guests. |
+| `online.guests_max` | Peak | Highest number of guests. Recorded, not shown yet. |
 | `active.day` | Average | Users with at least one request on the day (DAU). Over a week or a month: the average per day. |
 | `active.week` | Total | Users with a request in the 7 days ending on the day (WAU). |
 | `active.month` | Total | Users with a request in the 30 days ending on the day (MAU). |
-| Stickiness | — | DAU / MAU of the last day, in percent: how many of the monthly users come back every day. |
+| Stickiness | — | DAU / MAU of the last complete day with both (at most 30 days ago), in percent: how many of the monthly users come back every day. |
 
 Online and active (sample) are counts at the moment of the sample, like a
 photo every few minutes: the peaks are the highest counts among the
@@ -452,8 +484,8 @@ charts show the most frequent types and sum the others as *Other*.
 |---|---|---|
 | `content.total` | Total | Published content (drafts, scheduled, deleted and hidden content are left out), user profiles included. |
 | `content.new` | New | Published content created on the day. |
-| `comments.total`, `comments.new` | Total, New | Comments. |
-| `likes.total`, `likes.new` | Total, New | Likes. |
+| `comments.total`, `comments.new` | Total, New | Comments. The tabs show the new ones; the total is recorded, not shown yet. |
+| `likes.total`, `likes.new` | Total, New | Likes. The same. |
 
 ### Engagement
 
@@ -507,7 +539,8 @@ day the recording was switched on in the settings (off by default).
 | `devices.browser` | Average | Users per day by browser: `chrome`, `edge`, `firefox`, `safari`, `samsung`, `opera`, `app` (the built-in browser of the HumHub app: always the users of `devices.access` `app`), `other`. |
 | `devices.os` | Average | Users per day by system: `windows`, `macos`, `ios` (iOS and iPadOS), `android`, `linux`, `chromeos`, `other`. |
 
-The tables of the Online tab count the users of the last 30 days once per
+`devices.browser` and `devices.os` are recorded every day but not shown over
+time yet. The tables of the Online tab count the users of the last 30 days once per
 category, from the rows per user kept for 35 days; the table *Device and
 access* counts them once per device and access. Between the figures: a
 device has at least the users of its busiest access and at most the sum of
@@ -523,7 +556,7 @@ above); a source that is missing has no values, not zeros.
 
 | Metric | Kind | Definition |
 |---|---|---|
-| `messages.new` | New | Private messages sent on the day (module Mail). |
+| `messages.new` | New | Private messages sent on the day (module Mail), without the entries of who joined or left a conversation. |
 | `messages.conversations` | New | Conversations started on the day. |
 | `messages.senders` | Average | Users who sent at least one message on the day; per week or month, the average per day. |
 | `reports.new` | New | Reports of content made on the day, by reason: `wrong_space`, `offensive`, `spam`, `misleading`, `filter` (profanity filter), `other` (module Reported Content). Reports already handled are deleted by the module: rebuilt days count only the reports still open. |
@@ -541,8 +574,8 @@ or likes in the space in the period, each counted once. Deleted content
 and the members who left are not counted. The members over time are the
 current members counted from the day each one joined (*Current members, by
 the day they joined*): a line that never goes down, not the history of the
-membership. The activity by space of the Spaces tab is kept in the cache
-for 5 minutes (`spaceRankingCacheSeconds`).
+membership. The activity by space and the spaces to follow of the Spaces tab
+are kept in the cache for 5 minutes (`spaceRankingCacheSeconds`).
 
 ### Files
 
@@ -576,8 +609,8 @@ be rebuilt.
 ## Limits
 
 - Users online are counted from the sessions of HumHub: a user stays
-  online until the session expires (the session timeout of HumHub, shown
-  in the Status table), even after closing the page. *Active users* is
+  online until the session expires (the session timeout of HumHub, 4 hours
+  by default, shown in the Status table), even after closing the page. *Active users* is
   the closer figure to "using the platform now".
 - Rebuilt values miss what was deleted in the meantime and cannot include
   status, visibility, active users, users online and devices.

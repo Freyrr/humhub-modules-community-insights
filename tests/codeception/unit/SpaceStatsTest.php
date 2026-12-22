@@ -216,6 +216,109 @@ class SpaceStatsTest extends InsightsTestCase
         $this->assertCount(count($tables['spaces-activity']['rows']), $tables['spaces-activity']['links']);
     }
 
+    public function testSpacesToFollow(): void
+    {
+        // Today is 2026-02-20: the last 30 days start on January 21, the 30 before on December 22.
+        $silent = $this->space('Silent', '2025-01-01', ['2026-01-20 23:00:00' => 12]);
+        $this->space('Wrote on the first day', '2025-01-01', ['2026-01-21 00:00:00' => 1]);
+        $this->space('Woke up today', '2025-01-01', ['2025-06-01 10:00:00' => 1, '2026-02-20 08:00:00' => 1]);
+        $this->space('Halved', '2025-01-01', ['2026-01-10 10:00:00' => 20, '2026-02-10 10:00:00' => 10]);
+        $this->space('Almost halved', '2025-01-01', ['2026-01-10 10:00:00' => 20, '2026-02-10 10:00:00' => 11]);
+        $this->space('Too few before', '2025-01-01', ['2026-01-10 10:00:00' => 9, '2026-02-10 10:00:00' => 1]);
+        $this->space('Never', '2025-01-01', []);
+        $this->space('Drafts only', null, ['2026-02-10 10:00:00' => 3], Content::STATE_DRAFT);
+        $this->space('New', '2026-02-01', []);
+        $this->space('Archived', '2025-01-01', [], Content::STATE_PUBLISHED, Space::STATUS_ARCHIVED);
+        // Comments and likes are activity, but not content.
+        $content = (int)(new Query())->select('MIN(id)')->from('content')->where(['contentcontainer_id' => $silent->contentcontainer_id])->scalar();
+        Yii::$app->db->createCommand()->insert('comment', ['content_id' => $content, 'message' => 'x', 'created_at' => '2026-02-11 10:00:00', 'created_by' => 2])->execute();
+
+        $list = (new SpaceStats(new Series('1y', strtotime(self::NOW))))->toFollow(true);
+        $rows = array_column($list['rows'], null, 0);
+        // The spaces of the fixtures have only content of 2020.
+        $mine = array_values(array_filter(array_keys($rows), static fn($name) => in_array($name, ['Silent', 'Wrote on the first day', 'Woke up today', 'Halved',
+            'Almost halved', 'Too few before', 'Never', 'Drafts only', 'New', 'Archived'], true)));
+
+        // The ones that lost most first: 11, then 10, then nothing.
+        $this->assertSame(['Silent', 'Halved', 'Drafts only', 'Never'], $mine);
+        $this->assertSame(['Silent', SpaceStats::FOLLOW_SILENT, '2026-01-20', 0, 1, 12], $rows['Silent']);
+        $this->assertSame(['Halved', SpaceStats::FOLLOW_DECLINING, '2026-02-10', 0, 10, 20], $rows['Halved']);
+        $this->assertSame(['Never', SpaceStats::FOLLOW_NEVER, null, 0, 0, 0], $rows['Never']);
+        $this->assertSame(count($list['rows']), $list['total']);
+        $this->assertStringContainsString($silent->guid, $list['links'][0]);
+
+        // The same whatever the period, and in the tab.
+        $this->assertSame($list, (new SpaceStats(new Series('30d', strtotime(self::NOW))))->toFollow(true));
+        $table = array_column((new Report('30d', $this->module(), strtotime(self::NOW), true))->tab(Report::TAB_SPACES)['tables'], null, 'id')['spaces-follow'];
+        $this->assertSame('No content for 30 days', $table['rows'][0][1]);
+        $this->assertCount(count($table['rows']), $table['links']);
+    }
+
+    public function testPrivateSpacesToFollowAreListedOnlyForWhoCanSeeThem(): void
+    {
+        $hidden = $this->space('Hidden and silent', '2025-01-01', []);
+        $hidden->updateAttributes(['visibility' => Space::VISIBILITY_NONE]);
+        $series = new Series('30d', strtotime(self::NOW));
+        foreach ([300, 0] as $seconds) {
+            $this->module()->spaceRankingCacheSeconds = $seconds;
+            Yii::$app->cache->flush();
+            // Not a member: "Manage spaces" (administrators have it) is enough.
+            self::becomeUser('Admin');
+            $this->assertContains($hidden->name, array_column((new SpaceStats($series))->toFollow()['rows'], 0));
+            $this->assertContains($hidden->name, array_column((new SpaceStats($series))->ranking()['rows'], 0));
+
+            self::becomeUser('User2');
+            $list = (new SpaceStats($series))->toFollow();
+            $this->assertNotContains($hidden->name, array_column($list['rows'], 0), "Cache of $seconds seconds");
+            $this->assertStringNotContainsString($hidden->guid, implode(' ', $list['links']));
+        }
+        Yii::$app->cache->flush();
+    }
+
+    public function testTheExportOfTheSpacesToFollowHasDatesAndSaysWhenThereAreNone(): void
+    {
+        $read = function (): array {
+            $file = (new Exporter($this->module()))->export(Report::TAB_SPACES, '30d', Exporter::FORMAT_XLSX, strtotime(self::NOW), true);
+            $sheet = (new Xlsx())->load($file['path'])->getSheetByName('Spaces to follow');
+            unlink($file['path']);
+            $this->assertNotNull($sheet);
+
+            return [$sheet->getCell('A3')->getValue(), $sheet->getCell('C3')->getFormattedValue(), \PhpOffice\PhpSpreadsheet\Shared\Date::isDateTime($sheet->getCell('C3'))];
+        };
+        $this->space('Silent', '2025-01-01', ['2026-01-10 10:00:00' => 12]);
+        $this->assertSame(['Silent', '2026-01-10', true], $read());
+
+        Yii::$app->db->createCommand()->update('space', ['status' => Space::STATUS_ARCHIVED])->execute();
+        $this->assertStringStartsWith('No space to follow', $read()[0]);
+    }
+
+    /**
+     * A space with content created at the times given (time => how many).
+     *
+     * @param array<string, int> $content
+     */
+    private function space(string $name, ?string $createdAt, array $content, int $state = Content::STATE_PUBLISHED, int $status = Space::STATUS_ENABLED): Space
+    {
+        static $record = 900000;
+        $db = Yii::$app->db;
+        $guid = 'follow-' . md5($name . mt_rand());
+        $db->createCommand()->insert('space', ['guid' => $guid, 'name' => $name, 'status' => $status,
+            'visibility' => Space::VISIBILITY_ALL, 'join_policy' => 1, 'created_at' => $createdAt])->execute();
+        $id = (int)$db->getLastInsertID();
+        $db->createCommand()->insert('contentcontainer', ['guid' => $guid, 'class' => Space::class, 'pk' => $id, 'owner_user_id' => 1])->execute();
+        $container = (int)$db->getLastInsertID();
+        $db->createCommand()->update('space', ['contentcontainer_id' => $container], ['id' => $id])->execute();
+        foreach ($content as $at => $n) {
+            for ($i = 0; $i < $n; $i++) {
+                $db->createCommand()->insert('content', ['guid' => 'follow-' . (++$record) . mt_rand(), 'object_model' => \humhub\modules\post\models\Post::class,
+                    'object_id' => $record, 'visibility' => 1, 'state' => $state, 'contentcontainer_id' => $container,
+                    'created_at' => $at, 'created_by' => 1])->execute();
+            }
+        }
+
+        return Space::findOne($id);
+    }
+
     public function testTheStatisticsOfASpaceAreForItsAdministratorsByDefault(): void
     {
         $permission = new ViewSpaceInsights();

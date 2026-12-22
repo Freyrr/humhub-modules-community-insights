@@ -199,7 +199,16 @@ class Exporter
         $this->writeRow($sheet, $first, $header);
         $this->styleHeader($sheet, $first);
         foreach ($table['rows'] as $i => $row) {
+            foreach ($table['formats'] as $c => $format) {
+                if ($format === 'date' && $row[$c] !== null) {
+                    $row[$c] = Date::stringToExcel($row[$c]);
+                    $sheet->getStyle(Coordinate::stringFromColumnIndex($c + 1) . ($first + 1 + $i))->getNumberFormat()->setFormatCode('yyyy-mm-dd');
+                }
+            }
             $this->writeRow($sheet, $first + 1 + $i, $row);
+        }
+        if ($table['rows'] === [] && isset($table['empty'])) {
+            $this->writeRow($sheet, $first + 1, [$table['empty']]);
         }
         $this->autoSize($sheet, count($header));
     }
@@ -234,11 +243,12 @@ class Exporter
             Yii::t('CommunityInsightsModule.base', 'The sheets of this file') => [
                 [$labels[Report::TAB_OVERVIEW], Yii::t('CommunityInsightsModule.base', 'How the community grows and how it is used, all together: users, active users, users online, content, files and spaces.')],
                 [$labels[Report::TAB_ENGAGEMENT], Yii::t('CommunityInsightsModule.base', 'Who writes, not only who reads: the authors per day, week and month, the concentration of the contributions in the top 10 authors, the spaces alive, the members back after an absence, the cohorts by month of registration and when the community writes.')],
-                [$labels[Report::TAB_USERS], Yii::t('CommunityInsightsModule.base', 'Registered users and new users, the active users per day, week and month, the stickiness and the users by status.')],
-                [$labels[Report::TAB_ONLINE], Yii::t('CommunityInsightsModule.base', 'The users online and active now and per day, the sheet of the last 24 hours and the sheet of the weekly pattern (the average users online by weekday and hour).')],
+                [$labels[Report::TAB_USERS], Yii::t('CommunityInsightsModule.base', 'Registered users and new users, the active users per day, week and month, the stickiness, the users by status, by language and by time zone.')],
+                [$labels[Report::TAB_ONLINE], Yii::t('CommunityInsightsModule.base', 'The users online and active now and per day, the devices, browsers and systems when they are recorded, the sheet of the last 24 hours and the sheet of the weekly pattern (the average users online by weekday and hour).')],
                 [$labels[Report::TAB_CONTENT], Yii::t('CommunityInsightsModule.base', 'The content and the new content by type, the comments and the likes.')],
+                [$labels[Report::TAB_INTERACTIONS], Yii::t('CommunityInsightsModule.base', 'The private messages, the reported content and the friendships, when their modules are enabled.')],
                 [$labels[Report::TAB_FILES], Yii::t('CommunityInsightsModule.base', 'The files by type, their number and their sizes, the storage used.')],
-                [$labels[Report::TAB_SPACES], Yii::t('CommunityInsightsModule.base', 'The spaces by status and by visibility, the new spaces.')],
+                [$labels[Report::TAB_SPACES], Yii::t('CommunityInsightsModule.base', 'The spaces by status and by visibility, the new spaces, the activity of each space and the spaces to follow.')],
             ],
             Yii::t('CommunityInsightsModule.base', 'The columns of the Data sheets') => [
                 [Yii::t('CommunityInsightsModule.base', 'Period start'), Yii::t('CommunityInsightsModule.base', 'The first day of the period of the row: a day, a week (from Monday) or a month, depending on the range of the export. Days and hours are those of the platform ({timeZone}).', ['timeZone' => Yii::$app->timeZone])],

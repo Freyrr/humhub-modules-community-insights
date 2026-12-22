@@ -37,6 +37,8 @@ members use a phone or a computer?
   Spaces tab, and in each space a page for its administrators (members,
   new members, content, comments, likes and authors over time), with its
   own permission.
+- **Spaces to follow**: the spaces silent for 30 days, never used, or with
+  half of the activity of the month before, the ones that lost most first.
 - **Interactions**: private messages (module Mail), reported content
   (module Reported Content) and friendships, when they are there; a module
   missing or disabled is explained on the tab and never breaks anything.

@@ -6,9 +6,11 @@
 
 namespace humhub\modules\communityInsights\services;
 
+use humhub\modules\admin\permissions\ManageSpaces;
 use humhub\modules\content\models\Content;
 use humhub\modules\space\models\Membership;
 use humhub\modules\space\models\Space;
+use humhub\modules\user\components\PermissionManager;
 use Yii;
 use yii\db\Query;
 use yii\helpers\Url;
@@ -24,6 +26,16 @@ class SpaceStats
 {
     /** Spaces listed at most in the table of the Spaces tab. */
     public const MAX_SPACES = 100;
+
+    /** Spaces to follow: days compared (with as many before), and age below which a space is new. */
+    public const FOLLOW_DAYS = 30;
+    /** Activity before under which a drop says nothing: 1 after 3 is chance. */
+    public const FOLLOW_MIN_ACTIVITY = 10;
+
+    /** Why a space is to follow. */
+    public const FOLLOW_NEVER = 'never';
+    public const FOLLOW_SILENT = 'silent';
+    public const FOLLOW_DECLINING = 'declining';
 
     public function __construct(private readonly Series $series)
     {
@@ -41,8 +53,40 @@ class SpaceStats
      */
     public function ranking(bool $allSpaces = false): array
     {
-        $spaces = $this->activityBySpace();
-        if (!$allSpaces) {
+        // Per period and day.
+        $spaces = $this->cached(['community-insights.space-activity', $this->series->range, $this->series->from, $this->series->lastComplete],
+            fn(): array => $this->readActivityBySpace());
+
+        return $this->listed($spaces, $allSpaces, $this->series->range);
+    }
+
+    /**
+     * The spaces that may need somebody's attention: active spaces, not
+     * created in the last 30 days, where nothing was published for 30 days
+     * (or ever), or whose activity (content, comments and likes) of the last
+     * 30 days is half of the 30 days before or less. Whatever the period of
+     * the page. The ones that lost most first.
+     *
+     * Same visibility as ranking().
+     *
+     * @return array{rows: array<int, array>, links: array<int, string>, total: int} rows: name, FOLLOW_* reason, day of the last content (Y-m-d or null), members, activity of the last 30 days and of the 30 before
+     */
+    public function toFollow(bool $allSpaces = false): array
+    {
+        $spaces = $this->cached(['community-insights.spaces-to-follow', $this->series->to], fn(): array => $this->readToFollow());
+
+        return $this->listed($spaces, $allSpaces, Series::RANGE_90D);
+    }
+
+    /**
+     * What a list of spaces shows to who asks.
+     *
+     * @param array<int, array{id: int, guid: string, row: array}> $spaces
+     * @return array{rows: array<int, array>, links: array<int, string>, total: int}
+     */
+    private function listed(array $spaces, bool $allSpaces, string $range): array
+    {
+        if (!$allSpaces && !self::managesSpaces()) {
             // After the cache, which is shared by all the users, and before
             // the limit: the list of one user is never shown to another.
             $visible = array_flip(array_map('intval', Space::find()->visible()->select('space.id')->column()));
@@ -52,27 +96,46 @@ class SpaceStats
 
         return [
             'rows' => array_column($listed, 'row'),
-            'links' => array_map(fn(array $one) => Url::to(['/community-insights/space/index', 'cguid' => $one['guid'], 'range' => $this->series->range]), $listed),
+            'links' => array_map(static fn(array $one) => Url::to(['/community-insights/space/index', 'cguid' => $one['guid'], 'range' => $range]), $listed),
             'total' => count($spaces),
         ];
     }
 
     /**
-     * Every space with its figures, the most active first, whoever asks:
-     * filter it before showing it (see ranking()).
-     *
-     * @return array<int, array{id: int, guid: string, activity: int, row: array}>
+     * True for who has "Manage spaces", and so sees every space in the
+     * administration. Space::find()->visible() means to let them through,
+     * but asks the permissions of their profile instead of the ones of their
+     * groups (HumHub 1.19.5), and hides the private spaces they are not
+     * members of. An administrator acting as another user without access to
+     * private content is left to visible().
      */
-    private function activityBySpace(): array
+    private static function managesSpaces(): bool
     {
-        // Several grouped queries over content, comments and likes (whose
-        // creation date has no index in HumHub): kept for a few minutes,
-        // per period and day, so that opening the tab again costs nothing.
+        $user = Yii::$app->user;
+        // Its own permission manager: the one of the user component stays the
+        // one of the user before when the identity changes within a request.
+        if ($user->isGuest || !(new PermissionManager(['subject' => $user->getIdentity()]))->can(ManageSpaces::class)) {
+            return false;
+        }
+
+        return !$user->canGetProperty('impersonation') || $user->impersonation->canAccessPrivateContent();
+    }
+
+    /**
+     * Every space of a list, whoever asks: filter it before showing it (see
+     * listed()). The lists take several grouped queries over content,
+     * comments and likes (whose creation date has no index in HumHub): they
+     * are kept for a few minutes, so that opening the tab again costs nothing.
+     *
+     * @param array<int, string> $key
+     * @param callable(): array $read
+     */
+    private function cached(array $key, callable $read): array
+    {
         $seconds = $this->cacheSeconds();
         if ($seconds <= 0) {
-            return $this->readActivityBySpace();
+            return $read();
         }
-        $key = ['community-insights.space-activity', $this->series->range, $this->series->from, $this->series->lastComplete];
         try {
             $cached = Yii::$app->cache->get($key);
             if (is_array($cached)) {
@@ -81,7 +144,7 @@ class SpaceStats
         } catch (\Throwable $e) {
             Yii::error($e, 'community-insights');
         }
-        $spaces = $this->readActivityBySpace();
+        $spaces = $read();
         try {
             Yii::$app->cache->set($key, $spaces, $seconds);
         } catch (\Throwable $e) {
@@ -92,7 +155,7 @@ class SpaceStats
     }
 
     /**
-     * Seconds the ranking is kept (Module::$spaceRankingCacheSeconds).
+     * Seconds the lists of spaces are kept (Module::$spaceRankingCacheSeconds).
      */
     public function cacheSeconds(): int
     {
@@ -139,6 +202,75 @@ class SpaceStats
         usort($rows, static fn(array $a, array $b) => [$b['activity'], $b['row'][1], $a['row'][0]] <=> [$a['activity'], $a['row'][1], $b['row'][0]]);
 
         return $rows;
+    }
+
+    /**
+     * @return array<int, array{id: int, guid: string, row: array}>
+     */
+    private function readToFollow(): array
+    {
+        $today = $this->series->to;
+        $recentFrom = date('Y-m-d', strtotime($today . ' -' . self::FOLLOW_DAYS . ' days'));
+        $beforeFrom = date('Y-m-d', strtotime($recentFrom . ' -' . self::FOLLOW_DAYS . ' days'));
+
+        $spaces = (new Query())
+            ->select(['id', 'guid', 'name'])
+            ->from('space')
+            ->where(['status' => Space::STATUS_ENABLED])
+            ->andWhere(['or', ['created_at' => null], ['<', 'created_at', $recentFrom]])
+            ->all();
+        // Today included: a space that woke up this morning is not silent.
+        $lastContent = array_column((new Query())
+            ->select(['space' => 's.id', 'day' => 'DATE(MAX(x.created_at))'])
+            ->from(['x' => 'content'])
+            ->innerJoin(['s' => 'space'], 's.contentcontainer_id = x.contentcontainer_id')
+            ->where(['x.state' => Content::STATE_PUBLISHED])
+            ->groupBy('s.id')
+            ->all(), 'day', 'space');
+        $members = $this->members(null, true);
+        // Two windows of 30 days ended: today would make the last one longer.
+        $recent = [];
+        $before = [];
+        foreach (['content', 'comment', 'like'] as $table) {
+            $rows = $this->rows($table, null)
+                ->select(['space' => 's.id', 'recent' => 'SUM(CASE WHEN x.created_at >= :recentFrom THEN 1 ELSE 0 END)', 'n' => 'COUNT(*)'])
+                ->andWhere(['>=', 'x.created_at', $beforeFrom])
+                ->andWhere(['<', 'x.created_at', $today])
+                ->addParams([':recentFrom' => $recentFrom])
+                ->groupBy('s.id')
+                ->all();
+            foreach ($rows as $row) {
+                $id = (int)$row['space'];
+                $recent[$id] = ($recent[$id] ?? 0) + (int)$row['recent'];
+                $before[$id] = ($before[$id] ?? 0) + (int)$row['n'] - (int)$row['recent'];
+            }
+        }
+
+        $list = [];
+        foreach ($spaces as $space) {
+            $id = (int)$space['id'];
+            $day = $lastContent[$id] ?? null;
+            $now = $recent[$id] ?? 0;
+            $then = $before[$id] ?? 0;
+            $reason = match (true) {
+                $day === null => self::FOLLOW_NEVER,
+                $day < $recentFrom => self::FOLLOW_SILENT,
+                $then >= self::FOLLOW_MIN_ACTIVITY && $now * 2 <= $then => self::FOLLOW_DECLINING,
+                default => null,
+            };
+            if ($reason !== null) {
+                $list[] = [
+                    'id' => $id,
+                    'guid' => (string)$space['guid'],
+                    'row' => [(string)$space['name'], $reason, $day, $members[$id] ?? 0, $now, $then],
+                ];
+            }
+        }
+        // What was lost, then the members waiting, then the name.
+        usort($list, static fn(array $a, array $b) => [$b['row'][5] - $b['row'][4], $b['row'][3], $a['row'][0]]
+            <=> [$a['row'][5] - $a['row'][4], $a['row'][3], $b['row'][0]]);
+
+        return $list;
     }
 
     /**
@@ -352,6 +484,14 @@ class SpaceStats
      */
     private function base(string $table, ?int $space): Query
     {
+        return $this->inPeriod($this->rows($table, $space), 'x.created_at');
+    }
+
+    /**
+     * The same, whenever created.
+     */
+    private function rows(string $table, ?int $space): Query
+    {
         $query = new Query();
         if ($table === 'content') {
             $query->from(['x' => 'content'])->innerJoin(['s' => 'space'], 's.contentcontainer_id = x.contentcontainer_id')
@@ -365,7 +505,7 @@ class SpaceStats
             $query->andWhere(['s.id' => $space]);
         }
 
-        return $this->inPeriod($query, 'x.created_at');
+        return $query;
     }
 
     /**

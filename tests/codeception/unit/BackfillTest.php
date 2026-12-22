@@ -218,4 +218,34 @@ class BackfillTest extends InsightsTestCase
         return (new Query())->select(['day', 'metric', 'dimension', 'value', 'source'])->from(DailyValue::tableName())
             ->orderBy(['day' => SORT_ASC, 'metric' => SORT_ASC, 'dimension' => SORT_ASC])->all();
     }
+
+    public function testDataImportedDuringARebuildIsIncludedWhateverItWasStartedWith(): void
+    {
+        $day = '2026-02-10';
+        $this->file('application/zip', 100, $day . ' 09:00:00', 'a.zip');
+        // At the end of the first pass: an import, and a rebuild requested.
+        $passes = 0;
+        $import = function ($event) use (&$passes, $day): void {
+            if ($event->sender->name === 'backfillAt' && ++$passes === 1) {
+                $this->file('application/zip', 50, $day . ' 10:00:00', 'b.zip');
+                $this->module()->settings->set(Backfill::SETTING_AGAIN, 1);
+            }
+        };
+        $events = [\yii\db\BaseActiveRecord::EVENT_AFTER_INSERT, \yii\db\BaseActiveRecord::EVENT_AFTER_UPDATE];
+        foreach ($events as $name) {
+            \yii\base\Event::on(\yii\db\BaseActiveRecord::class, $name, $import);
+        }
+        try {
+            // Without "replace", as on installation.
+            (new Backfill($this->module()))->run(false, strtotime('2026-03-01 12:00'));
+        } finally {
+            foreach ($events as $name) {
+                \yii\base\Event::off(\yii\db\BaseActiveRecord::class, $name, $import);
+            }
+        }
+
+        $this->assertGreaterThan(0, $passes);
+        $this->assertSame(150, $this->stored($day, Metrics::FILES_NEW_SIZE, FileCategory::ARCHIVE));
+        $this->assertSame(150, $this->stored($day, Metrics::FILES_SIZE, FileCategory::ARCHIVE));
+    }
 }

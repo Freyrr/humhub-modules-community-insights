@@ -32,6 +32,8 @@ day of the platform.
 - **Statistics of each space**: activity of every space in the admin page,
   and a page in each space for its administrators (members, content,
   comments, likes, authors over time).
+- **Spaces to follow**: silent, never used or losing activity, so that
+  somebody can take care of them in time.
 - **Interactions**: private messages, reported content and friendships,
   when their modules are installed; a module missing is explained, never
   an error.

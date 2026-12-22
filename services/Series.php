@@ -52,7 +52,8 @@ class Series
         $this->lastComplete = date('Y-m-d', strtotime($this->to . ' -1 day'));
         $this->from = match ($this->range) {
             self::RANGE_90D => date('Y-m-d', strtotime($this->to . ' -89 days')),
-            self::RANGE_1Y => date('Y-m-d', strtotime($this->to . ' -364 days')),
+            // From a Monday: a first week cut short would look like a drop.
+            self::RANGE_1Y => date('Y-m-d', strtotime(date('Y-m-d', strtotime($this->to . ' -364 days')) . ' monday this week')),
             self::RANGE_ALL => $this->firstDay(),
             default => date('Y-m-d', strtotime($this->to . ' -29 days')),
         };
@@ -142,48 +143,108 @@ class Series
     private function read(string $metric, ?array $dimensions): array
     {
         $aggregation = Metrics::aggregation($metric);
+        $byDay = $this->rows($metric, $dimensions, $this->from, $this->to, $aggregation === Metrics::AGG_LAST);
+        $result = [];
+        foreach ($byDay as $rows) {
+            foreach (array_keys($rows) as $dimension) {
+                $result[(string)$dimension] = ['values' => [], 'rebuilt' => []];
+            }
+        }
+        foreach ($dimensions ?? [] as $dimension) {
+            $result[$dimension] = ['values' => [], 'rebuilt' => []];
+        }
+
+        return $aggregation === Metrics::AGG_LAST
+            ? $this->carryForward($byDay, $result, $this->buckets)
+            : $this->aggregate($byDay, $result, $aggregation);
+    }
+
+    /**
+     * The stored values of a metric from $from to $to. For a total
+     * ($carried) also the ones before $from it is carried forward from:
+     * from the last measured day (complete, see carryForward()), or from the
+     * start when only rebuilt values come before.
+     *
+     * @param string[]|null $dimensions
+     * @return array<string, array<string, array{0: int, 1: bool}>> day => dimension => value, rebuilt
+     */
+    private function rows(string $metric, ?array $dimensions, string $from, string $to, bool $carried): array
+    {
+        if ($carried) {
+            $start = (new Query())
+                ->from(DailyValue::tableName())
+                ->where(['metric' => $metric, 'source' => DailyValue::SOURCE_MEASURED])
+                ->andWhere(['<', 'day', $from])
+                ->andFilterWhere(['dimension' => $dimensions])
+                ->max('day');
+            $from = is_string($start) ? $start : null;
+        }
         $query = (new Query())
             ->select(['day', 'dimension', 'value', 'source'])
             ->from(DailyValue::tableName())
             ->where(['metric' => $metric])
-            ->andWhere(['<=', 'day', $this->to])
+            ->andWhere(['<=', 'day', $to])
+            ->andFilterWhere(['>=', 'day', $from])
             ->andFilterWhere(['dimension' => $dimensions])
             ->orderBy(['day' => SORT_ASC]);
-        if ($aggregation !== Metrics::AGG_LAST) {
-            $query->andWhere(['>=', 'day', $this->from]);
-        } else {
-            // A total is carried forward from before the period: from the
-            // last measured day (complete, see carryForward()), or from the
-            // start when only rebuilt values come before.
-            $start = (new Query())
-                ->from(DailyValue::tableName())
-                ->where(['metric' => $metric, 'source' => DailyValue::SOURCE_MEASURED])
-                ->andWhere(['<', 'day', $this->from])
-                ->andFilterWhere(['dimension' => $dimensions])
-                ->max('day');
-            if ($start !== null && $start !== false) {
-                $query->andWhere(['>=', 'day', $start]);
+        $byDay = [];
+        foreach ($query->each(2000) as $row) {
+            $byDay[$row['day']][$row['dimension']] = [(int)$row['value'], (int)$row['source'] === DailyValue::SOURCE_REBUILT];
+        }
+
+        return $byDay;
+    }
+
+    /**
+     * A total at the end of a day, summed over its dimensions. Before its
+     * first value it is 0 when the history was rebuilt (nothing existed
+     * yet) and null when it starts with a measure (what was there before is
+     * unknown).
+     */
+    public function totalAt(string $metric, string $day): ?int
+    {
+        $byDay = $this->rows($metric, null, $day, $day, true);
+        if ($byDay === []) {
+            $first = (new Query())->select('source')->from(DailyValue::tableName())
+                ->where(['metric' => $metric])->orderBy(['day' => SORT_ASC])->limit(1)->scalar();
+
+            return $first !== false && (int)$first === DailyValue::SOURCE_REBUILT ? 0 : null;
+        }
+        $result = [];
+        foreach ($byDay as $rows) {
+            foreach (array_keys($rows) as $dimension) {
+                $result[(string)$dimension] = ['values' => [], 'rebuilt' => []];
             }
         }
 
+        return self::add($this->carryForward($byDay, $result, [['start' => $day, 'end' => $day]]), 1)['values'][0];
+    }
+
+    /**
+     * The values of several metrics on the last complete day that has all of
+     * them, in the last 30 days, whatever the period; null when there is none.
+     *
+     * @param string[] $metrics metrics without dimensions
+     * @return array<string, int>|null metric => value
+     */
+    public function lastDayWith(array $metrics): ?array
+    {
+        $rows = (new Query())
+            ->select(['day', 'metric', 'value'])
+            ->from(DailyValue::tableName())
+            ->where(['metric' => $metrics, 'dimension' => ''])
+            ->andWhere(['between', 'day', date('Y-m-d', strtotime($this->lastComplete . ' -29 days')), $this->lastComplete])
+            ->orderBy(['day' => SORT_DESC])
+            ->all();
         $byDay = [];
-        $known = [];
-        foreach ($query->each(2000) as $row) {
-            $byDay[$row['day']][$row['dimension']] = [(int)$row['value'], (int)$row['source'] === DailyValue::SOURCE_REBUILT];
-            $known[$row['dimension']] = true;
-        }
-        foreach ($dimensions ?? [] as $dimension) {
-            $known[$dimension] = true;
+        foreach ($rows as $row) {
+            $byDay[$row['day']][$row['metric']] = (int)$row['value'];
+            if (count($byDay[$row['day']]) === count($metrics)) {
+                return $byDay[$row['day']];
+            }
         }
 
-        $result = [];
-        foreach (array_keys($known) as $dimension) {
-            $result[(string)$dimension] = ['values' => [], 'rebuilt' => []];
-        }
-
-        return $aggregation === Metrics::AGG_LAST
-            ? $this->carryForward($byDay, $result)
-            : $this->aggregate($byDay, $result, $aggregation);
+        return null;
     }
 
     /**
@@ -241,13 +302,14 @@ class Series
     /**
      * @param array<string, array<string, array{0: int, 1: bool}>> $byDay
      * @param array<string, array{values: array, rebuilt: array}> $result
+     * @param array<int, array{start: string, end: string}> $buckets
      */
-    private function carryForward(array $byDay, array $result): array
+    private function carryForward(array $byDay, array $result, array $buckets): array
     {
         $current = [];
         $days = array_keys($byDay);
         $d = 0;
-        foreach ($this->buckets as $bucket) {
+        foreach ($buckets as $bucket) {
             while ($d < count($days) && $days[$d] <= $bucket['end']) {
                 $rows = $byDay[$days[$d]];
                 $measured = array_filter($rows, static fn(array $row) => !$row[1]) !== [];

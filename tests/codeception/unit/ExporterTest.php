@@ -83,6 +83,11 @@ class ExporterTest extends InsightsTestCase
 
         $names = $book->getSheetNames();
         $this->assertSame('Guide', $names[0]);
+        // The guide describes every tab.
+        $guide = array_column($book->getSheet(0)->toArray(), 0);
+        foreach (Report::tabLabels() as $label) {
+            $this->assertContains($label, $guide);
+        }
         $this->assertContains('Overview - Data', $names);
         $this->assertContains('Online - Week', $names);
         $this->assertContains('Notes', $names);

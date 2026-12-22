@@ -44,6 +44,9 @@ class Interactions
     /** Dimension values of reports.new, by reason (constants of the module reportcontent). */
     public const REPORT_REASONS = [1 => 'wrong_space', 2 => 'offensive', 3 => 'spam', 4 => 'misleading', 10 => 'filter'];
 
+    /** Type of the entries of a conversation that are messages (module mail). */
+    private const MESSAGE_TYPE = 0;
+
     /** Module and tables of each source. */
     private const MODULES = [
         self::SOURCE_MESSAGES => ['module' => 'mail', 'tables' => ['message', 'message_entry']],
@@ -132,8 +135,12 @@ class Interactions
 
         $before = $days;
         $ok = $this->read(self::SOURCE_MESSAGES, static function () use ($add, $byDay): void {
-            $add($byDay('message_entry', 'created_at')->all(), Metrics::MESSAGES_NEW);
-            $add($byDay('message_entry', 'created_at', ['n' => 'COUNT(DISTINCT user_id)'])->all(), Metrics::MESSAGES_SENDERS);
+            // Who joins or leaves a conversation is an entry too (type 1 and
+            // 2), and not a message. Old versions of Mail have no type.
+            $typed = Yii::$app->db->schema->getTableSchema('message_entry')?->getColumn('type') !== null;
+            $where = $typed ? ['type' => self::MESSAGE_TYPE] : [];
+            $add($byDay('message_entry', 'created_at')->andWhere($where)->all(), Metrics::MESSAGES_NEW);
+            $add($byDay('message_entry', 'created_at', ['n' => 'COUNT(DISTINCT user_id)'])->andWhere($where)->all(), Metrics::MESSAGES_SENDERS);
             $add($byDay('message', 'created_at')->all(), Metrics::MESSAGES_CONVERSATIONS);
         });
         if (!$ok) {

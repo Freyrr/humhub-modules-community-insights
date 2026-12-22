@@ -31,8 +31,8 @@ use Yii;
  * Rebuilding again gives the same values: a rebuild can be requested any
  * number of times. Only one runs at a time (a lock in the database, valid
  * across servers and queue workers); one requested while another runs is
- * not lost: the running one starts over once at its end, so that data
- * imported in the meantime is included.
+ * not lost: the running one starts over once at its end and replaces the
+ * values it rebuilt, so that data imported in the meantime is included.
  */
 class Backfill
 {
@@ -145,7 +145,8 @@ class Backfill
             $repeats = 0;
             do {
                 $settings->delete(self::SETTING_AGAIN);
-                $result = $this->rebuild($replace, $now ?? time());
+                // Started over: the values of the first pass must not stay.
+                $result = $this->rebuild($replace || $repeats > 0, $now ?? time());
             } while ((int)$settings->getUncached(self::SETTING_AGAIN) === 1 && ++$repeats < self::MAX_REPEATS);
             $settings->delete(self::SETTING_QUEUED);
             $settings->delete(self::SETTING_STARTED);
@@ -161,7 +162,7 @@ class Backfill
         }
         // A request that came between the last check and the release.
         if (!$last && (int)$settings->getUncached(self::SETTING_AGAIN) === 1) {
-            return $this->run($replace, $now, true) ?? $result;
+            return $this->run(true, $now, true) ?? $result;
         }
 
         return $result;

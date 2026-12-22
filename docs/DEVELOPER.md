@@ -24,7 +24,7 @@ development environment.
 | Comments, likes | `comment`, `like` (`created_at`; in 1.19 both are linked to `content_id`) |
 | Files | `file` (`mime_type`, `file_name`, `size`, `created_at`) |
 | Space members | `space_membership` (`status`, `created_at`) |
-| Private messages | `message`, `message_entry` (`created_at`, `user_id`) of the module *mail* |
+| Private messages | `message`, `message_entry` (`created_at`, `user_id`; only `type` 0, the messages: 1 and 2 are who joined or left) of the module *mail* |
 | Reported content | `report_content` (`reason`, `created_at`) of the module *reportcontent* |
 | Friendships | `user_friendship` (`created_at`; two rows per friendship) |
 
@@ -32,8 +32,11 @@ A session with `expire > now` is **online**. Since `expire` moves forward at
 every request, a session is **active** in the last *N* minutes when
 `expire >= now - N minutes + session timeout`. The console does not know
 the session timeout of the web application, so the module stores it while
-an administrator opens its pages (setting `sessionTimeout`, default 1400 s,
-the PHP default).
+an administrator opens its pages (setting `sessionTimeout`). HumHub uses 4
+hours unless the administrator sets another *Default user idle timeout*;
+until the module knows the value it assumes 1400 s, the lowest default in
+the configuration of HumHub, because a longer one is found from the sessions
+at the first sample (see below) and a shorter one would not be.
 
 ## Recording
 
@@ -155,8 +158,9 @@ under a lock in the database (`MysqlMutex` of HumHub, valid across servers
 and queue workers). The state is kept in settings (`backfillQueuedAt`,
 `backfillStartedAt`, `backfillFailedAt`, `backfillAgain`): a request while
 one waits in the queue adds nothing; a request while one runs sets
-`backfillAgain`, and the running one starts over at its end (at most three
-times, and checked again after the lock is released, so no request is
+`backfillAgain`, and the running one starts over at its end, always
+replacing what it rebuilt before (with `INSERT IGNORE` alone the days of the
+first pass would keep their old values; at most three times, and checked again after the lock is released, so no request is
 lost between the last check and the release). A worker that died releases
 the lock with its connection, and the page no longer shows the rebuild as
 running. An error is logged and shown as a warning until the next rebuild.
@@ -179,7 +183,12 @@ query per figure: they are not stored per day, so the table of the module
 does not grow with the number of spaces. `comment.created_at` and
 `like.created_at` have no index in HumHub, so on large platforms the
 activity by space is kept in the cache for a few minutes
-(`spaceRankingCacheSeconds`, per period and day). The members over time
+(`spaceRankingCacheSeconds`, per period and day). The spaces to follow
+(`SpaceStats::toFollow()`) are read the same way, with one query per table
+over 60 days for both windows and one for the last content of each space;
+they do not depend on the period, and are kept in the cache per day. An
+error there leaves a note in their table and the rest of the tab as it is.
+The members over time
 are a running sum of the current members by join day, computed in one
 pass over days and periods; the chart is named for what it is (current
 members by join day), since who left is not kept by HumHub. The page in the space is a
@@ -195,9 +204,12 @@ modules* too, checked in `beforeAction()`: HumHub accepts a request when
 any of the permission rules matches, so a second rule would not restrict
 anything.
 
-The activity by space names the spaces, so it is filtered with
-`Space::find()->visible()`, the rule HumHub uses for its own lists: private
-spaces only for their members and for *Manage spaces*. The cache holds the
+The activity by space and the spaces to follow name the spaces, so they are
+filtered with `Space::find()->visible()`, the rule HumHub uses for its own
+lists: private spaces only for their members. Who has *Manage spaces* sees
+every space: the module checks it itself, since `visible()` asks that
+permission of the profile of the user and not of the groups (HumHub 1.19.5)
+and hides the private spaces from administrators who are not members. The cache holds the
 figures of every space and is shared by all the users; the filter runs
 after it and before the limit of 100 spaces. Only the console export,
 which has no user, asks for every space (`$allSpaces`).
@@ -246,7 +258,11 @@ with the user and after 62 and 35 days.
 
 `Series` reads the daily table for a period and aggregates it per day,
 week or month according to the kind of figure (totals: last value; flows:
-sum; peaks: maximum; averages: average). `Report` builds the tiles, charts
+sum; peaks: maximum; averages: average). The last 12 months start on a
+Monday, so that the first week is whole. The change of a total starts from
+its value at the end of the day before the period (`Series::totalAt()`): 0
+before the first day of a rebuilt history, unknown before a first measure.
+`Report` builds the tiles, charts
 and tables of each tab; `Exporter` writes the same data with PhpSpreadsheet
 (shipped with HumHub).
 
@@ -331,7 +347,7 @@ the suites.
 | `unit/SignalsTest` | The traffic lights of the Overview |
 | `unit/ReportTest` | The figures of the tabs |
 | `unit/InteractionsTest` | Messages, reports, friendships; modules missing, disabled or broken |
-| `unit/SpaceStatsTest` | Activity by space, private spaces listed only for who can see them (page, cache and export), statistics of a space, permission defaults |
+| `unit/SpaceStatsTest` | Activity by space, spaces to follow, private spaces listed only for who can see them (page, cache and export), statistics of a space, permission defaults |
 | `unit/DevicesTest` | Device, access, browser and system; consistency of the sums between device, access and their cross table; unknown values, opt-in, cleanup, languages and time zones, errors |
 | `unit/ExporterTest` | Data of every tab, CSV and Excel export |
 | `unit/FileCategoryTest` | Types of files |

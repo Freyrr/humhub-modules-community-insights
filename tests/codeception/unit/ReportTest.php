@@ -133,4 +133,59 @@ class ReportTest extends InsightsTestCase
         }
         $this->fail('No chart ' . $id);
     }
+
+    public function testStickinessIsOfTheLastCompleteDayInEveryPeriod(): void
+    {
+        // A Monday: the week and today have no value yet.
+        $now = strtotime('2026-12-07 12:00:00');
+        $this->value('2026-12-05', Metrics::ACTIVE_DAY, 20);
+        $this->value('2026-12-05', Metrics::ACTIVE_MONTH, 40);
+        $this->value('2026-12-06', Metrics::ACTIVE_DAY, 10);
+        $this->value('2026-12-06', Metrics::ACTIVE_MONTH, 40);
+
+        foreach (['30d', '90d', '1y', 'all'] as $range) {
+            $tab = (new Report($range, $this->module(), $now))->tab(Report::TAB_USERS);
+            $this->assertSame(25, $tab['kpis'][4]['value'], $range);
+        }
+
+        // Recorded too long ago: no figure instead of an old one.
+        $tab = (new Report('30d', $this->module(), strtotime('2027-02-01 12:00:00')))->tab(Report::TAB_USERS);
+        $this->assertNull($tab['kpis'][4]['value']);
+    }
+
+    public function testTheChangeOfATotalIsWhatWasAddedInThePeriod(): void
+    {
+        // Two users a day, rebuilt from the first day of the platform.
+        $now = strtotime('2026-12-02 12:00:00');
+        $total = 0;
+        $values = [];
+        for ($day = '2024-09-11'; $day < '2026-12-02'; $day = date('Y-m-d', strtotime($day . ' +1 day'))) {
+            $total += 2;
+            $values[$day] = [Metrics::USERS_NEW => ['' => 2], Metrics::USERS_TOTAL => ['' => $total]];
+        }
+        \humhub\modules\communityInsights\services\DailyStore::addMissing($values);
+
+        foreach (['30d', '90d', '1y', 'all'] as $range) {
+            $kpis = (new Report($range, $this->module(), $now))->tab(Report::TAB_USERS)['kpis'];
+            // The same as the new users of the period, first day included.
+            $this->assertStringStartsWith('+' . Yii::$app->formatter->asInteger($kpis[1]['value']) . ' in the period', $kpis[0]['hint'], $range);
+            if ($range === 'all') {
+                $this->assertSame($total, $kpis[1]['value']);
+            }
+        }
+        // The period before has as many days, all complete.
+        $hint = (new Report('30d', $this->module(), $now))->tab(Report::TAB_USERS)['kpis'][0]['hint'];
+        $this->assertSame('+58 in the period (+60 in the previous one)', $hint);
+    }
+
+    public function testTheChangeOfATotalFirstMeasuredInThePeriodStartsFromIt(): void
+    {
+        // What was there before the first measure is unknown: not "new".
+        $this->value('2026-11-20', Metrics::USERS_TOTAL, 100);
+        $this->value('2026-12-01', Metrics::USERS_TOTAL, 103);
+
+        $kpi = (new Report('30d', $this->module(), strtotime('2026-12-02 12:00:00')))->tab(Report::TAB_USERS)['kpis'][0];
+
+        $this->assertSame('+3 in the period', $kpi['hint']);
+    }
 }

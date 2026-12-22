@@ -22,11 +22,6 @@ use yii\db\Query;
 class Collector
 {
     /**
-     * The state now.
-     *
-     * @return array<string, array<string, int>> metric => dimension => value
-     */
-    /**
      * Enabled users by language and by time zone, from their profile;
      * "default" for the users who never chose one (they have the ones of
      * the platform).
@@ -51,6 +46,11 @@ class Collector
         return $values;
     }
 
+    /**
+     * The state now.
+     *
+     * @return array<string, array<string, int>> metric => dimension => value
+     */
     public function totals(): array
     {
         $values = [];

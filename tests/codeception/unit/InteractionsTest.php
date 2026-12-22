@@ -99,4 +99,35 @@ class InteractionsTest extends InsightsTestCase
         $this->assertSame(['warning', 'warning'], array_column($alerts, 'level'));
         $this->assertStringContainsString('cannot be read', $alerts[0]['text']);
     }
+
+    public function testWhoJoinsOrLeavesAConversationIsNotAMessage(): void
+    {
+        $mail = new class($this->module()) extends Interactions {
+            protected function moduleState(string $id): string
+            {
+                return $id === 'mail' ? self::STATE_ACTIVE : self::STATE_MISSING;
+            }
+        };
+        $db = Yii::$app->db;
+        // With the column "type" (0 message, 1 joined, 2 left) and without
+        // it (old versions of Mail: every entry is a message).
+        foreach ([[true, 2, 1], [false, 5, 3]] as [$typed, $messages, $senders]) {
+            $db->createCommand('CREATE TEMPORARY TABLE message (id INT PRIMARY KEY AUTO_INCREMENT, created_at DATETIME)')->execute();
+            $db->createCommand('CREATE TEMPORARY TABLE message_entry (id INT PRIMARY KEY AUTO_INCREMENT, user_id INT, created_at DATETIME'
+                . ($typed ? ', type TINYINT NOT NULL DEFAULT 0' : '') . ')')->execute();
+            try {
+                foreach ([[1, 0], [1, 0], [2, 1], [3, 1], [3, 2]] as [$user, $type]) {
+                    $db->createCommand()->insert('message_entry', ['user_id' => $user, 'created_at' => '2026-02-01 10:00:00']
+                        + ($typed ? ['type' => $type] : []))->execute();
+                }
+                $this->assertSame(['2026-02-01' => [Metrics::MESSAGES_NEW => ['' => $messages], Metrics::MESSAGES_SENDERS => ['' => $senders]]],
+                    (clone $mail)->flows(null, '2026-02-05'));
+            } finally {
+                $db->createCommand('DROP TEMPORARY TABLE message_entry')->execute();
+                $db->createCommand('DROP TEMPORARY TABLE message')->execute();
+                $db->schema->refreshTableSchema('message_entry');
+                $db->schema->refreshTableSchema('message');
+            }
+        }
+    }
 }
