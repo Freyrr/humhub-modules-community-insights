@@ -35,7 +35,14 @@ if ! "${COMPOSE[@]}" exec -T db mariadb -uhumhub -phumhub humhub -e 'select 1 fr
     yii installer/create-admin-account "$ADMIN_USER" "$ADMIN_MAIL" "$ADMIN_PASS"
     yii installer/set-base-url "$URL"
 fi
+yii settings/set base defaultLanguage en-US
+yii settings/set base defaultTimeZone Europe/Rome
+yii settings/set base serverTimeZone Europe/Rome
 yii module/enable community-insights
+# The Interactions tab shows them when they are there (docs/DEVELOPER.md).
+for module in mail reportcontent; do
+    if "${COMPOSE[@]}" exec -T humhub test -d "/data/modules/$module"; then yii module/enable "$module"; fi
+done
 
 # The demo data command lives in this repository (tests/bin) and is
 # registered only in this development container.

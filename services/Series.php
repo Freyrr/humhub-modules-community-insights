@@ -33,6 +33,18 @@ class Series
     private const MAX_DAYS_BY_DAY = 92;
     private const MAX_DAYS_BY_WEEK = 731;
 
+    /**
+     * Days of recording a value looks back on, its own day included. On the
+     * first days of the recording the value counts only the days there are: it
+     * would grow by itself, as if the community did. See availableFrom().
+     */
+    private const WINDOWS = [
+        Metrics::ACTIVE_WEEK => 7,
+        Metrics::ACTIVE_MONTH => 30,
+        Metrics::COHORT_ACTIVE => 30,
+        Metrics::USERS_REACTIVATED => 31,
+    ];
+
     public const STEP_DAY = 'day';
     public const STEP_WEEK = 'week';
     public const STEP_MONTH = 'month';
@@ -48,11 +60,24 @@ class Series
     public readonly string $today;
     public readonly string $yesterday;
 
+    /**
+     * Figures that describe the days before them: unlike the state of the
+     * platform, they are not carried forward over days without a value (cron
+     * jobs stopped, nothing written) for more than MAX_CARRIED_DAYS: today,
+     * and yesterday until its daily run.
+     */
+    private const NOT_CARRIED = [Metrics::ACTIVE_WEEK, Metrics::ACTIVE_MONTH, Metrics::COHORT_ACTIVE,
+        Metrics::AUTHORS_CONCENTRATION, Metrics::AUTHORS_CONCENTRATION_CONTENT];
+    private const MAX_CARRIED_DAYS = 2;
+
     /** @var array<int, array{start: string, end: string}> */
     private array $buckets;
 
     /** @var array<string, array> values already read, by metric and dimensions */
     private array $cache = [];
+
+    /** @var array<string, string|null> first day of the metrics, already read */
+    private array $firstDays = [];
 
     public function __construct(string $range = self::RANGE_30D, ?int $now = null)
     {
@@ -198,6 +223,26 @@ class Series
         return is_string($day) && $day !== '' ? $day : null;
     }
 
+    /**
+     * First day whose value of a metric had all its days recorded; null when
+     * the metric does not look back, or nothing is recorded yet. The values
+     * stored before are left out.
+     */
+    public function availableFrom(string $metric): ?string
+    {
+        $first = isset(self::WINDOWS[$metric]) ? $this->firstMeasuredDay() : null;
+
+        return $first === null ? null : date('Y-m-d', strtotime($first . ' +' . (self::WINDOWS[$metric] - 1) . ' days'));
+    }
+
+    /**
+     * Days of recording a metric needs for its first value.
+     */
+    public function daysNeeded(string $metric): int
+    {
+        return self::WINDOWS[$metric] ?? 1;
+    }
+
     public static function rangeLabels(): array
     {
         return [
@@ -264,7 +309,10 @@ class Series
     private function read(string $metric, ?array $dimensions): array
     {
         $aggregation = Metrics::aggregation($metric);
-        $byDay = $this->rows($metric, $dimensions, $this->from, $this->to, $aggregation === Metrics::AGG_LAST);
+        // An average needs every dimension: a day with values only of the
+        // others is a zero of this one.
+        $average = $aggregation === Metrics::AGG_AVG;
+        $byDay = $this->rows($metric, $average ? null : $dimensions, $this->from, $this->to, $aggregation === Metrics::AGG_LAST);
         $result = [];
         foreach ($byDay as $rows) {
             foreach (array_keys($rows) as $dimension) {
@@ -274,10 +322,13 @@ class Series
         foreach ($dimensions ?? [] as $dimension) {
             $result[$dimension] = ['values' => [], 'rebuilt' => []];
         }
+        if ($average && $dimensions !== null) {
+            $result = array_intersect_key($result, array_flip($dimensions));
+        }
 
         return $aggregation === Metrics::AGG_LAST
-            ? $this->carryForward($byDay, $result, $this->buckets)
-            : $this->aggregate($byDay, $result, $aggregation);
+            ? $this->carryForward($byDay, $result, $this->buckets, in_array($metric, self::NOT_CARRIED, true))
+            : $this->aggregate($byDay, $result, $metric);
     }
 
     /**
@@ -306,6 +357,7 @@ class Series
             ->where(['metric' => $metric])
             ->andWhere(['<=', 'day', $to])
             ->andFilterWhere(['>=', 'day', $from])
+            ->andFilterWhere(['>=', 'day', $this->availableFrom($metric)])
             ->andFilterWhere(['dimension' => $dimensions])
             ->orderBy(['day' => SORT_ASC]);
         $byDay = [];
@@ -359,6 +411,9 @@ class Series
             ->all();
         $byDay = [];
         foreach ($rows as $row) {
+            if ($row['day'] < (string)$this->availableFrom($row['metric'])) {
+                continue;
+            }
             $byDay[$row['day']][$row['metric']] = (int)$row['value'];
             if (count($byDay[$row['day']]) === count($metrics)) {
                 return $byDay[$row['day']];
@@ -376,7 +431,13 @@ class Series
      */
     public function sum(string $metric, ?array $dimensions = null): array
     {
-        return self::add($this->get($metric, $dimensions), count($this->buckets));
+        $series = $this->get($metric, $dimensions);
+        if ($series === []) {
+            // Nothing in the period: zeros for a flow recorded before it.
+            $series = $this->aggregate([], ['' => ['values' => [], 'rebuilt' => []]], $metric);
+        }
+
+        return self::add($series, count($this->buckets));
     }
 
     /**
@@ -424,10 +485,12 @@ class Series
      * @param array<string, array<string, array{0: int, 1: bool}>> $byDay
      * @param array<string, array{values: array, rebuilt: array}> $result
      * @param array<int, array{start: string, end: string}> $buckets
+     * @param bool $expire only values of the period of the point, or a few days old (NOT_CARRIED)
      */
-    private function carryForward(array $byDay, array $result, array $buckets): array
+    private function carryForward(array $byDay, array $result, array $buckets, bool $expire = false): array
     {
         $current = [];
+        $last = '';
         $days = array_keys($byDay);
         $d = 0;
         foreach ($buckets as $bucket) {
@@ -440,9 +503,13 @@ class Series
                         $current[$dimension] = $rows[$dimension] ?? [0, false];
                     }
                 } else {
-                    $current = array_merge($current, $rows);
+                    $current = array_replace($current, $rows);
                 }
+                $last = $days[$d];
                 $d++;
+            }
+            if ($expire && $last < min($bucket['start'], date('Y-m-d', strtotime($bucket['end'] . ' -' . self::MAX_CARRIED_DAYS . ' days')))) {
+                $current = [];
             }
             foreach (array_keys($result) as $dimension) {
                 $result[$dimension]['values'][] = isset($current[$dimension]) ? $current[$dimension][0] : null;
@@ -457,15 +524,25 @@ class Series
      * @param array<string, array<string, array{0: int, 1: bool}>> $byDay
      * @param array<string, array{values: array, rebuilt: array}> $result
      */
-    private function aggregate(array $byDay, array $result, string $aggregation): array
+    private function aggregate(array $byDay, array $result, string $metric): array
     {
-        // Flows start on the first day with any value of the metric, and
-        // end with the last complete day: periods outside have no value.
-        $first = $byDay === [] ? null : array_key_first($byDay);
-        $flow = $aggregation === Metrics::AGG_SUM;
+        // Flows start on the first day with any value of the metric, also
+        // before the period, and end with the last complete day: periods
+        // outside have no value, the ones inside without rows are 0.
+        $aggregation = Metrics::aggregation($metric);
+        // The senders are stored like a flow: no row on a day without any.
+        $flow = $aggregation === Metrics::AGG_SUM || $metric === Metrics::MESSAGES_SENDERS;
+        $average = $aggregation === Metrics::AGG_AVG;
+        $first = $flow ? $this->firstDayOf($metric) : null;
+        // Dimensions with a value in the period: the others stay unknown.
+        $seen = $byDay === [] ? [] : array_replace(...array_values($byDay));
         foreach ($this->buckets as $bucket) {
             $inBucket = array_filter($byDay, static fn(string $day) => $day >= $bucket['start'] && $day <= $bucket['end'], ARRAY_FILTER_USE_KEY);
             $covered = $first !== null && $bucket['end'] >= $first && $bucket['start'] <= $this->lastComplete;
+            // Days an average is made over, the ones with 0 included.
+            $days = $covered
+                ? (int)round((strtotime(min($bucket['end'], $this->lastComplete)) - strtotime(max($bucket['start'], $first))) / 86400) + 1
+                : count($inBucket);
             foreach (array_keys($result) as $dimension) {
                 $values = [];
                 $rebuilt = false;
@@ -476,10 +553,11 @@ class Series
                     }
                 }
                 $value = match (true) {
-                    $values === [] => $flow && $covered ? 0 : null,
+                    // Another device, browser... has a value on these days: a zero, not a gap.
+                    $values === [] => ($flow && $covered) || ($average && $inBucket !== [] && isset($seen[$dimension])) ? 0 : null,
                     $aggregation === Metrics::AGG_SUM => array_sum($values),
                     $aggregation === Metrics::AGG_MAX => max($values),
-                    default => (int)round(array_sum($values) / count($values)),
+                    default => (int)round(array_sum($values) / max($days, count($values))),
                 };
                 $result[$dimension]['values'][] = $value;
                 $result[$dimension]['rebuilt'][] = $rebuilt;
@@ -516,6 +594,19 @@ class Series
         }
 
         return $buckets;
+    }
+
+    /**
+     * First day with a value of a metric, whatever the period.
+     */
+    private function firstDayOf(string $metric): ?string
+    {
+        if (!array_key_exists($metric, $this->firstDays)) {
+            $first = (new Query())->from(DailyValue::tableName())->where(['metric' => $metric])->min('day');
+            $this->firstDays[$metric] = is_string($first) ? max($first, (string)$this->availableFrom($metric)) : null;
+        }
+
+        return $this->firstDays[$metric];
     }
 
     /**

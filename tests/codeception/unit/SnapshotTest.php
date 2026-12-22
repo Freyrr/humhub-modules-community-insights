@@ -11,6 +11,7 @@ use humhub\modules\communityInsights\models\ActiveDay;
 use humhub\modules\communityInsights\models\DailyValue;
 use humhub\modules\communityInsights\models\Sample;
 use humhub\modules\communityInsights\services\Collector;
+use humhub\modules\communityInsights\services\DailyStore;
 use humhub\modules\communityInsights\services\FileCategory;
 use humhub\modules\communityInsights\services\Metrics;
 use humhub\modules\communityInsights\services\Snapshot;
@@ -275,4 +276,30 @@ class SnapshotTest extends InsightsTestCase
 
         return [$count, $size];
     }
+
+    public function testTheTotalOfYesterdayIsTheOneAtMidnight(): void
+    {
+        $today = date('Y-m-d');
+        $yesterday = date('Y-m-d', strtotime('-1 day'));
+        $module = Yii::$app->getModule('community-insights');
+        $module->settings->set('firstDay', date('Y-m-d', strtotime('-5 days')));
+        $module->settings->delete('lastCompletedDay');
+        $db = Yii::$app->db;
+        $db->createCommand()->update('space', ['created_at' => '2020-01-01 10:00:00'])->execute();
+        $count = (int)(new Query())->from('space')->count();
+        // The run of yesterday at 18:00 missed the space created in the evening.
+        DailyStore::put($yesterday, [Metrics::SPACES_TOTAL => ['' => $count - 2]]);
+        $ids = (new Query())->select('id')->from('space')->orderBy('id')->limit(2)->column();
+        $db->createCommand()->update('space', ['created_at' => $yesterday . ' 21:00:00'], ['id' => $ids[0]])->execute();
+        $db->createCommand()->update('space', ['created_at' => $today . ' 00:00:01'], ['id' => $ids[1]])->execute();
+
+        (new Snapshot())->run();
+
+        $this->assertSame($count - 1, $this->stored($yesterday, Metrics::SPACES_TOTAL));
+        $this->assertSame($count, $this->stored($today, Metrics::SPACES_TOTAL));
+        $this->assertSame(1, $this->stored($yesterday, Metrics::SPACES_NEW));
+        // What has no creation date is not touched.
+        $this->assertNull($this->stored($yesterday, Metrics::USERS_NEVER_LOGGED_IN));
+    }
+
 }

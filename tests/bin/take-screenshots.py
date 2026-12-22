@@ -49,13 +49,13 @@ SPACE_SHOT = ('space', '/s/board/community-insights/space/index?range=90d')
 # admin menu of HumHub (translated by HumHub) and the first tab of the module
 # (translated by the module).
 LANGS = {
-    'en': {'chrome': 'en-US', 'html': 'en', 'admin_users': 'Users', 'tab': 'Overview', 'space': 'Statistics of the space', 'out': OUT},
-    'it': {'chrome': 'it-IT', 'html': 'it', 'admin_users': 'Utenti', 'tab': 'Panoramica', 'space': 'Statistiche dello spazio', 'out': OUT / 'it'},
+    'en': {'account': 'en-US', 'chrome': 'en-US', 'html': 'en', 'admin_users': 'Users', 'tab': 'Overview', 'space': 'Statistics of the space', 'out': OUT},
+    'it': {'account': 'it', 'chrome': 'it-IT', 'html': 'it', 'admin_users': 'Utenti', 'tab': 'Panoramica', 'space': 'Statistiche dello spazio', 'out': OUT / 'it'},
 }
 
 
 def set_user_language(code):
-    subprocess.run(COMPOSE + ["UPDATE user SET language='%s' WHERE username='%s'" % (code, USER)],
+    subprocess.run(COMPOSE + ["UPDATE user SET language='%s' WHERE username='%s'" % (LANGS[code]['account'] if code else '', USER)],
                    cwd=REPO, check=True, capture_output=True)
 
 

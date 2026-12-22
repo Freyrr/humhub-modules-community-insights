@@ -66,6 +66,7 @@ return [
     'Daily: users with a request on the day (per week or month: the average per day). Weekly and monthly: users with a request in the 7 and 30 days up to the last day of the period.' => '每日：当天有请求的用户（按周或按月：每天的平均值）。每周和每月：截至期间最后一天的 7 天和 30 天内有请求的用户。',
     'Dashed lines, lighter columns and values marked with * are rebuilt from the creation dates kept by HumHub: for the days before the module was installed and for the days its daily run missed. What was deleted in the meantime is missing.' => '虚线、较浅的柱形以及标有 * 的数值是根据 HumHub 保存的创建日期重建的：用于模块安装之前的日期以及每日运行错过的日期。期间被删除的内容不包括在内。',
     'Data' => '数据',
+    'Data available after {days} days of monitoring (from {date}).' => '监测 {days} 天后才有数据（从 {date} 起）。',
     'day' => '天',
     'days' => '天',
     'Days and hours of the platform ({timeZone}).' => '平台的日期和时间（{timeZone}）。',

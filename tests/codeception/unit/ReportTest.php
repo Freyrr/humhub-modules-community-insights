@@ -176,6 +176,16 @@ class ReportTest extends InsightsTestCase
         // The period before has as many days, all complete.
         $hint = (new Report('30d', $this->module(), $now))->tab(Report::TAB_USERS)['kpis'][0]['hint'];
         $this->assertSame('+58 in the period (+60 in the previous one)', $hint);
+
+        // Today counts in the total, not in the change nor in the new users.
+        $this->value('2026-12-02', Metrics::USERS_TOTAL, $total + 5);
+        foreach (['30d' => '+58', '90d' => '+178', '2026-11-30_2026-12-02' => '+4'] as $range => $change) {
+            $kpis = (new Report($range, $this->module(), $now))->tab(Report::TAB_USERS)['kpis'];
+            $this->assertSame([$total + 5, (int)$change], [$kpis[0]['value'], $kpis[1]['value']], $range);
+            $this->assertStringStartsWith($change . ' in the period', $kpis[0]['hint'], $range);
+        }
+        // A period of today only has no complete day: no change to tell.
+        $this->assertNull((new Report('2026-12-02_2026-12-02', $this->module(), $now))->tab(Report::TAB_USERS)['kpis'][0]['hint']);
     }
 
     public function testTheChangeOfATotalFirstMeasuredInThePeriodStartsFromIt(): void
@@ -235,6 +245,64 @@ class ReportTest extends InsightsTestCase
         $this->assertSame(['windows' => 5], $value('devices-os'));
         $this->assertSame(['it' => 3], $value('users-language'));
         $this->assertSame(['Europe/Rome' => 3], $value('users-timezone'));
+    }
+
+    public function testTheFirstMonthOfRecordingIsNotAGrowth(): void
+    {
+        // The same 8 users every day, recorded since 40 days: the stored
+        // monthly count grows only because its days do.
+        $first = self::day(-40);
+        $this->module()->settings->set('firstDay', $first);
+        for ($i = 0; $i < 40; $i++) {
+            $day = self::day(-40 + $i);
+            $this->value($day, Metrics::ACTIVE_DAY, 4);
+            $this->value($day, Metrics::ACTIVE_WEEK, min(6, 4 + $i));
+            $this->value($day, Metrics::ACTIVE_MONTH, min(8, 4 + intdiv($i, 7)));
+            $this->value($day, Metrics::COHORT_ACTIVE, min(80, 10 + $i), '2026-01');
+            $this->value($day, Metrics::USERS_REACTIVATED, $i < 30 ? 0 : 1);
+        }
+        $series = (new Report('90d', $this->module()))->series;
+        $from = fn(string $metric) => array_search(true, array_map('is_int', array_combine($series->keys(), $series->sum($metric)['values'])), true);
+        $this->assertSame($first, $from(Metrics::ACTIVE_DAY));
+        $this->assertSame(self::day(-34), $from(Metrics::ACTIVE_WEEK));
+        $this->assertSame(self::day(-11), $from(Metrics::ACTIVE_MONTH));
+        $this->assertSame(self::day(-11), $from(Metrics::COHORT_ACTIVE));
+        $this->assertSame(self::day(-10), $from(Metrics::USERS_REACTIVATED));
+        $this->assertSame(10, $series->total(Metrics::USERS_REACTIVATED));
+
+        // After 40 days there is a stickiness; after 20 there is none, and why.
+        $kpis = array_column((new Report('30d', $this->module()))->tab(Report::TAB_USERS)['kpis'], null, 'label');
+        $this->assertSame(50, $kpis['Stickiness']['value']);
+        $this->module()->settings->set('firstDay', self::day(-20));
+        $report = new Report('30d', $this->module());
+        $kpis = array_column($report->tab(Report::TAB_USERS)['kpis'], null, 'label') + array_column($report->tab(Report::TAB_OVERVIEW)['kpis'], null, 'label');
+        foreach (['Stickiness', 'Monthly active users'] as $label) {
+            $this->assertNull($kpis[$label]['value'], $label);
+            $this->assertStringStartsWith('Data available after 30 days of monitoring (from ' . Yii::$app->formatter->asDate(self::day(10), 'medium'), $kpis[$label]['hint']);
+        }
+        // The charts and the tables say it too, only where there is no value.
+        $charts = array_column($report->tab(Report::TAB_USERS)['charts'], null, 'id');
+        $this->assertCount(1, $charts['active-users']['waiting']);
+        $this->assertStringStartsWith('Monthly active users: Data available after 30 days', $charts['active-users']['waiting'][0]);
+        $engagement = $report->tab(Report::TAB_ENGAGEMENT);
+        $charts = array_column($engagement['charts'], null, 'id');
+        $this->assertStringStartsWith('Data available after 31 days', $charts['reactivated']['waiting'][0]);
+        $this->assertSame([], $charts['authors']['waiting']);
+        $kpis = array_column($engagement['kpis'], null, 'label');
+        $this->assertNull($kpis['Users back after a month']['value']);
+        $this->assertStringStartsWith('Data available after 31 days', $kpis['Users back after a month']['hint']);
+        foreach ($engagement['tables'] as $table) {
+            $this->assertStringStartsWith('Data available after 30 days', $table['waiting'], $table['id']);
+        }
+
+        // With all the days recorded every note is gone.
+        $this->module()->settings->set('firstDay', $first);
+        $report = new Report('30d', $this->module());
+        foreach ([Report::TAB_OVERVIEW, Report::TAB_USERS, Report::TAB_ENGAGEMENT] as $tab) {
+            $data = $report->tab($tab);
+            $this->assertSame([], array_merge(...array_column($data['charts'], 'waiting')), $tab);
+            $this->assertStringNotContainsString('days of monitoring', implode('|', array_column($data['kpis'], 'hint')), $tab);
+        }
     }
 
 }

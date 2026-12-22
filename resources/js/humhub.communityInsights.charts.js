@@ -75,7 +75,8 @@ humhub.module('communityInsights.charts', function (module, require, $) {
         var steps = [1, 2, 2.5, 5, 10];
         var step = magnitude;
         for (var i = 0; i < steps.length; i++) {
-            if (steps[i] * magnitude >= raw) {
+            // The values are counts: no step of 2.5.
+            if (steps[i] * magnitude >= raw && (steps[i] * magnitude) % 1 === 0) {
                 step = steps[i] * magnitude;
                 break;
             }

@@ -222,4 +222,71 @@ class SeriesTest extends InsightsTestCase
         $this->assertSame(100, $series->totalAt(Metrics::USERS_TOTAL, '2026-01-04'));
     }
 
+    public function testQuietDaysOfAFlowAreZerosWhenItWasRecordedBefore(): void
+    {
+        $now = strtotime('2026-02-20 12:00:00');
+        $this->value('2025-06-10', Metrics::USERS_NEW, 5);
+        $this->value('2026-02-10', Metrics::USERS_NEW, 2);
+        $values = (new Series('30d', $now))->sum(Metrics::USERS_NEW)['values'];
+        // From the first day of the period, not from the first new user in it; today is not complete.
+        $this->assertSame(array_merge(array_fill(0, 19, 0), [2], array_fill(0, 9, 0), [null]), $values);
+        // A period with nothing at all, one across the first day, one before it.
+        $this->assertSame([0, 0, 0], (new Series('2025-08-01_2025-08-03', $now))->sum(Metrics::USERS_NEW)['values']);
+        $this->assertSame([null, 5, 0], (new Series('2025-06-09_2025-06-11', $now))->sum(Metrics::USERS_NEW)['values']);
+        $this->assertSame([null, null], (new Series('2025-01-01_2025-01-02', $now))->sum(Metrics::USERS_NEW)['values']);
+        // Never recorded: unknown, not zero.
+        $this->assertSame([null, null], (new Series('2025-08-01_2025-08-02', $now))->sum(Metrics::MESSAGES_NEW)['values']);
+    }
+
+    public function testActiveUsersAreNotCarriedOverDaysNotRecorded(): void
+    {
+        $now = strtotime('2026-02-20 12:00:00');
+        foreach (['2026-02-01', '2026-02-02', '2026-02-15', '2026-02-19'] as $day) {
+            $this->value($day, Metrics::ACTIVE_MONTH, 9);
+            $this->value($day, Metrics::USERS_TOTAL, 30);
+        }
+        $series = new Series('2026-02-01_2026-02-20', $now);
+        $values = array_combine($series->keys(), $series->sum(Metrics::ACTIVE_MONTH)['values']);
+        $this->assertSame([9, 9, null, null, 9], [$values['2026-02-02'], $values['2026-02-04'], $values['2026-02-05'], $values['2026-02-14'], $values['2026-02-15']]);
+        // Today shows yesterday; the state of the platform is always carried.
+        $this->assertSame(9, $series->latest(Metrics::ACTIVE_MONTH));
+        $this->assertNotContains(null, $series->sum(Metrics::USERS_TOTAL)['values']);
+        // A week has the last value of its days.
+        $week = new Series('1y', $now);
+        $values = array_combine($week->keys(), $week->sum(Metrics::ACTIVE_MONTH)['values']);
+        $this->assertSame([9, null, 9, 9], [$values['2026-02-02'], $values['2026-01-19'], $values['2026-02-09'], $values['2026-02-16']]);
+    }
+
+    public function testAnAverageCountsTheDaysWithZero(): void
+    {
+        $now = strtotime('2026-02-20 12:00:00');
+        // A week with two days recorded: 10 computers on both, 4 tablets on one.
+        $this->value('2026-02-03', Metrics::DEVICES_TYPE, 10, 'desktop');
+        $this->value('2026-02-04', Metrics::DEVICES_TYPE, 10, 'desktop');
+        $this->value('2026-02-04', Metrics::DEVICES_TYPE, 4, 'tablet');
+        // Messages: first ever on a Tuesday, then only on Thursday.
+        $this->value('2026-01-27', Metrics::MESSAGES_SENDERS, 6);
+        $this->value('2026-02-05', Metrics::MESSAGES_SENDERS, 14);
+        $year = new Series('1y', $now);
+        $week = array_search('2026-02-02', $year->keys(), true);
+        $all = $year->get(Metrics::DEVICES_TYPE);
+        $this->assertSame([10, 2], [$all['desktop']['values'][$week], $all['tablet']['values'][$week]]);
+        // The same when only one device is asked, and nothing else comes back.
+        $one = $year->get(Metrics::DEVICES_TYPE, ['tablet']);
+        $this->assertSame(['tablet'], array_keys($one));
+        $this->assertSame(2, $one['tablet']['values'][$week]);
+
+        // Day by day: no tablet is 0 on a day recorded, unknown on the others.
+        $tablet = (new Series('2026-02-02_2026-02-05', $now))->get(Metrics::DEVICES_TYPE)['tablet']['values'];
+        $this->assertSame([null, 0, 4, null], $tablet);
+        // A device never seen in the period has no values at all: no line of zeros in the chart.
+        $this->assertSame([null, null], (new Series('2026-02-03_2026-02-04', $now))->get(Metrics::DEVICES_TYPE, ['other'])['other']['values']);
+
+        $senders = $year->sum(Metrics::MESSAGES_SENDERS)['values'];
+        // 6 over 6 days (Tuesday to Sunday), 14 over 7, none, and nothing before the first.
+        $this->assertSame([null, 1, 2, 0], [$senders[$week - 2], $senders[$week - 1], $senders[$week], $senders[$week + 1]]);
+        $day = new Series('2026-02-04_2026-02-06', $now);
+        $this->assertSame([0, 14, 0], $day->sum(Metrics::MESSAGES_SENDERS)['values']);
+    }
+
 }

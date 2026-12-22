@@ -9,12 +9,22 @@ Changelog
 - **New charts of figures already recorded**: comments and likes in total (Content), peak of the guests, browsers and systems per day (Online), users by language and by time zone (Users).
 - Console: `export` with an unknown `--range` is an error, instead of the last 30 days without a word.
 - Fixed: *Stickiness* (Users tab) was always empty with the periods of 30 and 90 days, and at the start of a week or a month with the others. It is now the one of the last complete day, the same in every period.
-- Fixed: the change under the totals ("+12 in the period") left out the first day of the period, or its first week or month with the longer periods. It now starts from the end of the day before.
+- Fixed: the weekly and monthly active users, the cohorts and the users back after a month grew by themselves in the first days of the recording, since they had fewer days to count, and could be told as a growth by the signals. They now start when all their days are recorded (7, 30 and 31). Until then the tiles, charts and tables without a value say it: *Data available after 30 days of monitoring (from ...)*; the note disappears with the first value.
+- Fixed: a period without new users, spaces, comments and the like showed a gap before the first of them, or no value at all, instead of 0.
+- Fixed: the active users per week and month, the cohorts and the concentration kept their last value over days not recorded, or without content. There is now a gap.
+- Fixed: per week and month, the averages per day of the devices, browsers and systems and of the users who sent messages left out the days with none, and were too high.
+- Fixed: the axis of the charts could show 2.5 and 7.5 for figures that are counts.
+- Fixed: in the charts of the files, a type without uploads in the period changed the colors of the others.
+- Fixed: *Language of the platform* was shown as not available when no default language was ever chosen in HumHub.
+- Fixed: the change under the totals ("+12 in the period") left out the first day of the period, or its first week or month with the longer periods. It now starts from the end of the day before, and stops at yesterday like the new users, content and files next to it.
 - Fixed: with the last 12 months the first week could be cut short and look like a drop. The period now starts on a Monday.
 - Fixed: a rebuild of the history requested while the one of the installation was running did not include the data imported in the meantime on the days already rebuilt.
-- Fixed: who joins or leaves a conversation of the module Mail was counted as a private message and as a sender. The days already recorded by the daily run keep their values; the rebuilt ones are corrected by *Rebuild the history*.
+- Fixed: who joins or leaves a conversation of the module Mail was counted as a private message and as a sender. The days already recorded are corrected by the update.
 - Fixed: the activity by space did not list the private spaces to the users with *Manage spaces* who are not members of them, unlike the manual says.
 - Excel export: the *Guide* sheet describes the Interactions tab, and the languages, time zones, devices and activity by space added in 1.0.2, and the spaces to follow.
+- Fixed: the total of a day was the one at the hour of the daily cron job (18:00 by default), without what was created in the evening. The next daily run now sets it to the end of the day. The days recorded before the update keep the hour of their run.
+- Update from an earlier version: nothing to do. The history is kept, the corrected charts apply to it too, and no rebuild is needed.
+- Tested with HumHub 1.19.6.
 - Documentation: the session timeout of HumHub is 4 hours by default, so *online* can mean seen up to 4 hours ago.
 
 1.0.3 (December 12, 2026)

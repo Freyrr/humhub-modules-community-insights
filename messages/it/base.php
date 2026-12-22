@@ -66,6 +66,7 @@ return [
     'Daily: users with a request on the day (per week or month: the average per day). Weekly and monthly: users with a request in the 7 and 30 days up to the last day of the period.' => 'Giornaliero: utenti con una richiesta nel giorno (per settimana o mese: la media per giorno). Settimanale e mensile: utenti con una richiesta nei 7 e nei 30 giorni fino all\'ultimo giorno del periodo.',
     'Dashed lines, lighter columns and values marked with * are rebuilt from the creation dates kept by HumHub: for the days before the module was installed and for the days its daily run missed. What was deleted in the meantime is missing.' => 'Le linee tratteggiate, le colonne più chiare e i valori contrassegnati con * sono ricostruiti dalle date di creazione conservate da HumHub: per i giorni precedenti l\'installazione del modulo e per i giorni persi dalla sua esecuzione giornaliera. Ciò che è stato eliminato nel frattempo manca.',
     'Data' => 'Dati',
+    'Data available after {days} days of monitoring (from {date}).' => 'Dati disponibili dopo {days} giorni di monitoraggio (dal {date}).',
     'day' => 'giorno',
     'days' => 'giorni',
     'Days and hours of the platform ({timeZone}).' => 'Giorni e ore della piattaforma ({timeZone}).',

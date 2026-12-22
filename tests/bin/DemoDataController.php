@@ -7,10 +7,13 @@
 namespace communityInsights\dev;
 
 use humhub\modules\communityInsights\models\ActiveDay;
+use humhub\modules\communityInsights\models\DailyValue;
 use humhub\modules\communityInsights\models\Sample;
 use humhub\modules\communityInsights\Module;
 use humhub\modules\communityInsights\services\Backfill;
+use humhub\modules\communityInsights\services\DailyStore;
 use humhub\modules\communityInsights\services\Devices;
+use humhub\modules\communityInsights\services\Metrics;
 use humhub\modules\communityInsights\services\Snapshot;
 use humhub\modules\content\models\Content;
 use humhub\modules\post\models\Post;
@@ -22,20 +25,48 @@ use yii\console\Controller;
 use yii\console\ExitCode;
 
 /**
- * Demo data for the development environment (tests/docker-compose.yml):
- * users, spaces, posts, comments, likes and files spread over two years,
- * a month of users online and some sessions of now. Registered only in
+ * Demo data for the development environment (tests/docker-compose.yml): a
+ * community of two years, with four months of recording. Registered only in
  * that container by tests/bin/dev-setup.sh; never shipped.
  *
+ * The data holds together, so that the charts can be checked against each
+ * other: who writes was registered, a member of the space and active on that
+ * day; an answer comes after its content; who is online is one of the active
+ * users of the day; who left does not come back.
+ *
  * Usage: php yii community-insights-demo
- *        php yii community-insights-demo/devices   (devices, languages and
- *        time zones only, for an environment filled by an older version)
  */
 class DemoDataController extends Controller
 {
-    private const USERS = 60;
-    private const POSTS = 400;
+    private const USERS = 90;
+    private const POSTS = 700;
+    private const FILES = 300;
     private const DAYS = 730;
+    /** Days of recording: users online, active users, devices. */
+    private const RECORDED = 120;
+
+    /** Name => visibility, days ago it was created, weight of its posts, days ago of the last post. */
+    private const SPACES = [
+        'Welcome' => [Space::VISIBILITY_ALL, 729, 34, 0],
+        'Projects' => [Space::VISIBILITY_REGISTERED_ONLY, 700, 30, 0],
+        'Board' => [Space::VISIBILITY_NONE, 650, 14, 0],
+        'Events' => [Space::VISIBILITY_REGISTERED_ONLY, 540, 26, 0],
+        'Photo club' => [Space::VISIBILITY_ALL, 430, 8, 48],
+        'Archive 2024' => [Space::VISIBILITY_NONE, 725, 8, 380],
+        'Book exchange' => [Space::VISIBILITY_ALL, 150, 0, 0],
+    ];
+
+    /** Weight of each hour of the day. */
+    private const HOURS = [0, 0, 0, 0, 0, 1, 3, 7, 12, 15, 15, 13, 9, 9, 12, 13, 12, 10, 8, 8, 9, 7, 3, 1];
+
+    /** @var array<int, array{id: int, joined: int, left: int, active: int, writes: int}> by user id */
+    private array $people = [];
+    /** @var array<int, array{space: Space, created: int, weight: int, last: int}> */
+    private array $places = [];
+    /** @var array<int, array<int, int>> space id => user id => member since */
+    private array $members = [];
+    /** @var array<string, array<int, true>> day => users who wrote or reacted */
+    private array $wrote = [];
 
     public function actionIndex(): int
     {
@@ -46,11 +77,49 @@ class DemoDataController extends Controller
         mt_srand(42);
         $admin = User::findOne(['id' => 1]);
         Yii::$app->user->setIdentity($admin);
+        $users = $this->users($admin);
+        $this->spaces($users);
+        $posts = $this->posts();
+        Yii::$app->user->setIdentity($admin);
+        $this->files($posts);
+        $this->saveMembers();
+        $this->interactions($posts);
 
-        // Growth: more users in the recent months.
+        /** @var Module $module */
+        $module = Yii::$app->getModule('community-insights');
+        $this->recording();
+        $this->currentSessions();
+        $this->profiles($users);
+        $this->devices($users);
+        // Off by default: the demo shows it on.
+        $module->settings->set('recordDevices', 1);
+        $module->settings->set('firstDay', $this->day(self::RECORDED));
+        foreach (['lastCompletedDay', 'devicesSince'] as $name) {
+            $module->settings->delete($name);
+        }
+        // The daily run fills all the days recorded, as if it had run on each.
+        $module->catchUpDays = self::RECORDED;
+        $module->activeDayRetentionDays = $module->deviceDayRetentionDays = self::RECORDED + 1;
+        (new Backfill($module))->run(true);
+        (new Snapshot($module))->run();
+        $this->states();
+        Yii::$app->cache->flush();
+        $this->stdout(sprintf("Demo data added: %d users, %d spaces, %d posts, %d files.\n", self::USERS, count(self::SPACES), count($posts), self::FILES));
+
+        return ExitCode::OK;
+    }
+
+    /**
+     * @return User[]
+     */
+    private function users(User $admin): array
+    {
         $users = [$admin];
+        $start = strtotime('today 09:00') - self::DAYS * 86400;
+        $this->setCreated('user', 1, date('Y-m-d H:i:s', $start));
+        $this->people[1] = ['id' => 1, 'joined' => $start, 'left' => PHP_INT_MAX, 'active' => 80, 'writes' => 14];
         $first = ['Anna', 'Luca', 'Marco', 'Giulia', 'Sara', 'Paolo', 'Elena', 'Davide', 'Chiara', 'Matteo', 'Laura', 'Fabio'];
-        $last = ['Rossi', 'Bianchi', 'Verdi', 'Neri', 'Russo', 'Ferrari', 'Esposito', 'Romano', 'Colombo', 'Ricci'];
+        $last = ['Rossi', 'Bianchi', 'Verdi', 'Neri', 'Russo', 'Ferrari', 'Esposito', 'Romano', 'Colombo', 'Ricci', 'Greco', 'Conti', 'Gallo'];
         for ($i = 1; $i <= self::USERS; $i++) {
             $user = new User(['username' => 'demo' . $i, 'email' => "demo$i@example.com", 'status' => User::STATUS_ENABLED]);
             $user->save(false);
@@ -59,69 +128,145 @@ class DemoDataController extends Controller
             $profile->firstname = $first[$i % count($first)];
             $profile->lastname = $last[$i % count($last)];
             $profile->save(false);
-            $this->setCreated('user', $user->id, $this->recentDate());
-            if ($i % 17 === 0) {
-                User::updateAll(['status' => User::STATUS_NEED_APPROVAL], ['id' => $user->id]);
-            } elseif ($i % 3 === 0) {
-                User::updateAll(['last_login' => date('Y-m-d H:i:s', time() - mt_rand(0, 30) * 86400)], ['id' => $user->id]);
-            }
             $users[] = $user;
+            $joined = $this->moment(1.25);
+            $this->setCreated('user', $user->id, date('Y-m-d H:i:s', $joined));
+            if ($i % 30 === 0 || $i % 41 === 0) {
+                // Waiting for approval, disabled: they never came in.
+                User::updateAll(['status' => $i % 30 === 0 ? User::STATUS_NEED_APPROVAL : User::STATUS_DISABLED], ['id' => $user->id]);
+                continue;
+            }
+            if ($i % 13 === 0) {
+                continue; // Registered and never signed in.
+            }
+            // A few come every day, most now and then; one in four leaves,
+            // some of them come back (see recording()).
+            $active = [70, 55, 40, 30, 22, 15, 10, 6][$this->weighted([1, 2, 3, 4, 4, 3, 2, 1])];
+            $left = mt_rand(0, 3) === 0 ? $joined + mt_rand(20, 400) * 86400 : PHP_INT_MAX;
+            // Few write much, many write little.
+            $writes = [12, 6, 3, 1][$this->weighted([1, 3, 6, 6])];
+            $this->people[(int)$user->id] = ['id' => (int)$user->id, 'joined' => $joined, 'left' => $left, 'active' => $active, 'writes' => $writes];
         }
 
-        $spaces = [];
-        foreach (['Welcome' => Space::VISIBILITY_ALL, 'Projects' => Space::VISIBILITY_REGISTERED_ONLY, 'Events' => Space::VISIBILITY_REGISTERED_ONLY,
-                     'Board' => Space::VISIBILITY_NONE, 'Archive 2024' => Space::VISIBILITY_NONE] as $name => $visibility) {
+        return $users;
+    }
+
+    /**
+     * @param User[] $users
+     */
+    private function spaces(array $users): void
+    {
+        foreach (self::SPACES as $name => [$visibility, $created, $weight, $last]) {
             // A description is needed: HumHub shows it in the header of the
             // space and fails on NULL (Space::getDisplayNameSub() returns a string).
             $space = new Space(['name' => $name, 'description' => 'Demo space: ' . $name,
                 'visibility' => $visibility, 'join_policy' => Space::JOIN_POLICY_FREE]);
             $space->save();
+            $created = strtotime('today 10:00') - $created * 86400;
+            $this->setCreated('space', $space->id, date('Y-m-d H:i:s', $created));
+            $this->places[(int)$space->id] = ['space' => $space, 'created' => $created, 'weight' => $weight, 'last' => time() - $last * 86400];
+            $share = $visibility === Space::VISIBILITY_NONE ? 25 : ($name === 'Welcome' ? 95 : 55);
             foreach ($users as $user) {
-                if (!$space->isMember($user->id) && mt_rand(0, 2) > 0) {
+                $person = $this->people[$user->id] ?? null;
+                if ((int)$user->id === 1) {
+                    $this->members[$space->id][1] = $created;
+                } elseif ($person !== null && mt_rand(0, 99) < $share && $person['left'] > $created
+                    // Nobody joins the archive.
+                    && ($name !== 'Archive 2024' || $person['joined'] < $created + 200 * 86400)) {
                     $space->addMember($user->id);
+                    $this->members[$space->id][$user->id] = min(time(), max($person['joined'], $created) + mt_rand(0, 25 * 86400));
                 }
             }
-            $this->setCreated('space', $space->id, date('Y-m-d H:i:s', time() - mt_rand(30, self::DAYS) * 86400));
-            $spaces[] = $space;
         }
-        Space::updateAll(['status' => Space::STATUS_ARCHIVED], ['id' => end($spaces)->id]);
+    }
 
+    /**
+     * @return array<int, array{id: int, content: int, at: int, author: int}>
+     */
+    private function posts(): array
+    {
         $posts = [];
-        for ($i = 0; $i < self::POSTS; $i++) {
-            $author = $users[mt_rand(0, count($users) - 1)];
-            $space = $spaces[mt_rand(0, count($spaces) - 2)];
-            if (!$space->isMember($author->id)) {
-                $space->addMember($author->id);
+        while (count($posts) < self::POSTS) {
+            $at = $this->moment(1.2);
+            $weights = [];
+            foreach ($this->places as $id => $place) {
+                $weight = $at > $place['created'] && $at < $place['last'] ? $place['weight'] : 0;
+                // Events lost its public in the last month.
+                $weights[$id] = $place['space']->name === 'Events' && $at > time() - 32 * 86400 ? intdiv($weight, 6) : $weight;
             }
-            Yii::$app->user->setIdentity($author);
-            $post = new Post($space, ['message' => 'Demo post ' . $i]);
+            $spaceId = array_keys($weights)[$this->weighted(array_values($weights))];
+            $present = $this->present($spaceId, $at);
+            if ($present === []) {
+                continue;
+            }
+            $author = $this->pick($present);
+            Yii::$app->user->setIdentity(User::findOne(['id' => $author]));
+            $post = new Post($this->places[$spaceId]['space'], ['message' => 'Demo post ' . count($posts)]);
             $post->save();
-            $created = $this->recentDate();
-            Content::updateAll(['created_at' => $created, 'updated_at' => $created], ['id' => $post->content->id]);
-            $posts[] = [$post->id, $created];
-            // Comments and likes (HumHub 1.19: attached to the content).
-            for ($c = mt_rand(0, 3); $c > 0; $c--) {
-                Yii::$app->db->createCommand()->insert('comment', [
-                    'message' => 'Demo comment',
-                    'content_id' => $post->content->id,
-                    'created_at' => $created,
-                    'created_by' => $users[mt_rand(0, count($users) - 1)]->id,
-                ])->execute();
-            }
-            $likers = array_rand($users, mt_rand(2, 6));
-            foreach ((array)$likers as $index) {
-                Yii::$app->db->createCommand()->insert('like', [
-                    'content_id' => $post->content->id,
-                    'created_at' => $created,
-                    'created_by' => $users[$index]->id,
-                ])->execute();
-            }
+            $contentId = (int)$post->content->id;
+            $created = date('Y-m-d H:i:s', $at);
+            // Written with the date it has: no answer from the notifications.
+            Content::updateAll(['created_at' => $created, 'updated_at' => $created, 'created_by' => $author], ['id' => $contentId]);
+            $this->wrote[date('Y-m-d', $at)][$author] = true;
+            $this->answers($contentId, $author, $spaceId, $at);
+            $posts[] = ['id' => (int)$post->id, 'content' => $contentId, 'at' => $at, 'author' => $author];
         }
-        Yii::$app->user->setIdentity($admin);
 
-        // Files: rows only (enough for the statistics; they cannot be
-        // downloaded), each attached to a post and created with it: HumHub
-        // deletes the files attached to nothing at its daily cleanup.
+        return $posts;
+    }
+
+    /**
+     * Comments and likes of the members of the space, after the post: most
+     * within hours, some after days, none for about one post in five.
+     */
+    private function answers(int $content, int $author, int $spaceId, int $at): void
+    {
+        if (mt_rand(0, 99) < 17) {
+            return;
+        }
+        $comments = [0, 1, 2, 3, 5][$this->weighted([38, 26, 18, 12, 6])];
+        for ($i = 0; $i < $comments; $i++) {
+            // After somebody else wrote, the author answers now and then.
+            $this->answer('comment', $content, $i > 0 && mt_rand(0, 2) === 0 ? $author : null, $author, $spaceId, $at);
+        }
+        $likes = [0, 1, 2, 3, 5, 8][$this->weighted([12, 20, 24, 22, 16, 6])];
+        $liked = [];
+        for ($i = 0; $i < $likes; $i++) {
+            $liked[] = $this->answer('like', $content, null, $author, $spaceId, $at, $liked);
+        }
+    }
+
+    private function answer(string $table, int $content, ?int $user, int $author, int $spaceId, int $at, array $not = []): ?int
+    {
+        // Log-normal: half within about two hours, a long tail.
+        $normal = sqrt(-2 * log(mt_rand(1, 10000) / 10001)) * cos(2 * M_PI * mt_rand(0, 9999) / 10000);
+        $when = $at + (int)(60 * exp(log(120) + 1.6 * $normal));
+        // Nobody answers in the night: the next morning.
+        $hour = (int)date('G', $when);
+        if ($hour < 6) {
+            $when += (7 - $hour) * 3600 + mt_rand(0, 3600);
+        }
+        if ($when > time() - 60) {
+            return null;
+        }
+        $user ??= $this->pick(array_diff($this->present($spaceId, $when), [$author], $not));
+        if ($user === null) {
+            return null;
+        }
+        $row = ['content_id' => $content, 'created_at' => date('Y-m-d H:i:s', $when), 'created_by' => $user];
+        Yii::$app->db->createCommand()->insert($table, $table === 'comment' ? $row + ['message' => 'Demo comment'] : $row)->execute();
+        $this->wrote[date('Y-m-d', $when)][$user] = true;
+
+        return $user;
+    }
+
+    /**
+     * Files: rows only (enough for the statistics; they cannot be
+     * downloaded), each attached to a post and created with it: HumHub
+     * deletes the files attached to nothing at its daily cleanup.
+     */
+    private function files(array $posts): void
+    {
         $types = [
             ['image/jpeg', 'jpg', 2500000], ['image/png', 'png', 800000], ['application/pdf', 'pdf', 1200000],
             ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'docx', 300000],
@@ -129,9 +274,9 @@ class DemoDataController extends Controller
             ['video/mp4', 'mp4', 40000000], ['audio/mpeg', 'mp3', 5000000], ['application/zip', 'zip', 9000000], ['text/plain', 'txt', 5000],
         ];
         $weights = [30, 12, 15, 10, 6, 3, 2, 2, 3];
-        for ($i = 0; $i < 300; $i++) {
+        for ($i = 0; $i < self::FILES; $i++) {
             $type = $types[$this->weighted($weights)];
-            [$postId, $created] = $posts[mt_rand(0, count($posts) - 1)];
+            $post = $posts[mt_rand(0, count($posts) - 1)];
             Yii::$app->db->createCommand()->insert('file', [
                 'guid' => sprintf('demo-%04d-%s', $i, md5((string)$i)),
                 'file_name' => "demo$i.{$type[1]}",
@@ -139,72 +284,202 @@ class DemoDataController extends Controller
                 'mime_type' => $type[0],
                 'size' => (string)(int)($type[2] * (0.3 + mt_rand(0, 140) / 100)),
                 'object_model' => Post::class,
-                'object_id' => $postId,
-                'created_at' => $created,
-                'created_by' => 1,
+                'object_id' => $post['id'],
+                'created_at' => date('Y-m-d H:i:s', $post['at']),
+                'created_by' => $post['author'],
             ])->execute();
         }
-
-        $this->spreadMemberships();
-        $this->onlineHistory($users);
-        $this->currentSessions($users);
-        $this->profiles($users);
-        $this->devices($users);
-        // Off by default: the demo shows it on.
-        Yii::$app->getModule('community-insights')->settings->set('recordDevices', 1);
-
-        /** @var Module $module */
-        $module = Yii::$app->getModule('community-insights');
-        $module->settings->set('firstDay', date('Y-m-d', time() - 30 * 86400));
-        $module->settings->delete('lastCompletedDay');
-        (new Backfill($module))->run(true);
-        (new Snapshot($module))->run();
-        $this->stdout('Demo data added: ' . self::USERS . ' users, ' . count($spaces) . ' spaces, ' . self::POSTS . " posts, 300 files.\n");
-
-        return ExitCode::OK;
     }
 
-    /**
-     * Devices, languages and time zones for the demo users of an
-     * environment filled before they existed; then the daily run counts
-     * the last month again.
-     */
-    public function actionDevices(): int
+    private function saveMembers(): void
     {
-        /** @var Module $module */
-        $module = Yii::$app->getModule('community-insights');
-        if (\humhub\modules\communityInsights\models\DeviceDay::find()->exists()) {
-            $this->stdout("Devices already there.\n");
-            return ExitCode::OK;
+        foreach ($this->members as $space => $members) {
+            foreach ($members as $user => $since) {
+                Yii::$app->db->createCommand()->update('space_membership', ['created_at' => date('Y-m-d H:i:s', $since)],
+                    ['space_id' => $space, 'user_id' => $user])->execute();
+            }
         }
-        mt_srand(43);
-        $users = User::find()->where(['like', 'username', 'demo%', false])->orWhere(['id' => 1])->all();
-        $this->profiles($users);
-        $this->devices($users);
-        // Off by default: the demo shows it on.
-        Yii::$app->getModule('community-insights')->settings->set('recordDevices', 1);
-        $this->spreadMemberships();
-        $module->settings->delete('lastCompletedDay');
-        (new Snapshot($module))->run();
-        $this->stdout('Devices added for ' . count($users) . " users.\n");
-
-        return ExitCode::OK;
+        Space::updateAll(['status' => Space::STATUS_ARCHIVED], ['name' => 'Archive 2024']);
     }
 
     /**
-     * Memberships are created now by addMember(): spread them between the
-     * creation of the user and of the space and today, more often early.
+     * Private messages, reports and friendships, when their modules are enabled.
      */
-    private function spreadMemberships(): void
+    private function interactions(array $posts): void
     {
-        Yii::$app->db->createCommand(<<<'SQL'
-            UPDATE space_membership m
-            JOIN user u ON u.id = m.user_id
-            JOIN space s ON s.id = m.space_id
-            SET m.created_at = LEAST(NOW(), GREATEST(u.created_at, s.created_at)
-                + INTERVAL FLOOR(POW(RAND(7), 2) * GREATEST(1, DATEDIFF(NOW(), GREATEST(u.created_at, s.created_at)))) DAY)
-            WHERE u.username LIKE 'demo%' OR u.id = 1
-            SQL)->execute();
+        $db = Yii::$app->db;
+        Yii::$app->getModule('friendship')->settings->set('enable', 1);
+        for ($i = 0; $i < 70; $i++) {
+            $at = $this->moment(1.2);
+            $two = $this->two($at);
+            if ($two !== null && !(new \yii\db\Query())->from('user_friendship')->where(['user_id' => $two[0], 'friend_user_id' => $two[1]])->exists()) {
+                $accepted = min(time() - 60, $at + mt_rand(600, 3 * 86400));
+                $db->createCommand()->insert('user_friendship', ['user_id' => $two[0], 'friend_user_id' => $two[1], 'created_at' => date('Y-m-d H:i:s', $at)])->execute();
+                $db->createCommand()->insert('user_friendship', ['user_id' => $two[1], 'friend_user_id' => $two[0], 'created_at' => date('Y-m-d H:i:s', $accepted)])->execute();
+            }
+        }
+        if (Yii::$app->hasModule('mail')) {
+            for ($i = 0; $i < 480; $i++) {
+                $at = $this->moment(1.2);
+                $two = $this->two($at);
+                if ($two === null) {
+                    continue;
+                }
+                $date = date('Y-m-d H:i:s', $at);
+                $db->createCommand()->insert('message', ['title' => 'Demo conversation ' . $i, 'created_at' => $date, 'created_by' => $two[0], 'updated_at' => $date, 'updated_by' => $two[0]])->execute();
+                $id = (int)$db->getLastInsertID();
+                foreach ($two as $k => $user) {
+                    $db->createCommand()->insert('user_message', ['message_id' => $id, 'user_id' => $user, 'is_originator' => $k === 0 ? 1 : null, 'last_viewed' => $date, 'created_at' => $date])->execute();
+                }
+                for ($k = mt_rand(1, 8), $n = 0; $n < $k && $at < time() - 60; $n++, $at += mt_rand(60, 5 * 3600)) {
+                    $sender = $two[$n % 2];
+                    $db->createCommand()->insert('message_entry', ['message_id' => $id, 'user_id' => $sender, 'content' => 'Demo message', 'created_at' => date('Y-m-d H:i:s', $at), 'created_by' => $sender])->execute();
+                    $this->wrote[date('Y-m-d', $at)][$sender] = true;
+                }
+            }
+        }
+        if (Yii::$app->hasModule('reportcontent')) {
+            // Handled reports are deleted: only recent ones are still there.
+            $recent = array_values(array_filter($posts, static fn(array $post) => $post['at'] > time() - 150 * 86400));
+            for ($i = 0; $i < 14; $i++) {
+                $post = $recent[mt_rand(0, count($recent) - 1)];
+                $db->createCommand()->insert('report_content', ['content_id' => $post['content'], 'reason' => [1, 2, 3, 4][$this->weighted([3, 3, 5, 1])],
+                    'created_at' => date('Y-m-d H:i:s', min(time() - 60, $post['at'] + mt_rand(600, 86400))), 'created_by' => 1])->execute();
+            }
+        }
+    }
+
+    /**
+     * The days of recording: who was active on each day (who wrote always
+     * was), and the samples of the users online among them.
+     */
+    private function recording(): void
+    {
+        $last = [];
+        $samples = [];
+        for ($d = self::RECORDED; $d >= 0; $d--) {
+            $day = $this->day($d);
+            $start = strtotime($day);
+            $weekend = (int)date('N', $start) > 5;
+            $active = array_keys(array_intersect_key($this->wrote[$day] ?? [], $this->people));
+            foreach ($this->people as $person) {
+                // Some of who left has a look after a couple of months.
+                $back = $person['left'] < $start && $start - $person['left'] > 45 * 86400 && $person['id'] % 3 === 0 && mt_rand(0, 99) < 3;
+                if ($person['joined'] < $start + 86400 && ($back
+                    || ($person['left'] > $start && mt_rand(0, 99) < $person['active'] * ($weekend ? 0.45 : 1)))) {
+                    $active[] = $person['id'];
+                }
+            }
+            $active = array_unique($active);
+            foreach ($active as $user) {
+                (new ActiveDay(['day' => $day, 'user_id' => $user]))->save(false);
+                $last[$user] = min(time() - 60, $start + 8 * 3600 + mt_rand(0, 12 * 3600));
+            }
+            // Never more online than active on the day.
+            $peak = max(1, (int)round(count($active) * 0.6));
+            for ($t = $start; $t < $start + 86400 && $t < time(); $t += 600) {
+                $curve = self::HOURS[(int)date('G', $t)] / 15;
+                $online = min(count($active), (int)round($peak * $curve + mt_rand(0, 2) * ($curve > 0.2 ? 1 : 0)));
+                $now = (int)round($online * (0.25 + mt_rand(0, 25) / 100));
+                $guests = (int)round(4 * $curve + mt_rand(0, 3));
+                $samples[] = [date('Y-m-d H:i:s', $t), $online + mt_rand(0, 2) + $guests, $online, $now, $guests];
+            }
+        }
+        // The cron job of the container may have counted while the data was made.
+        Sample::deleteAll();
+        foreach (array_chunk($samples, 500) as $chunk) {
+            Yii::$app->db->createCommand()->batchInsert(Sample::tableName(), ['sampled_at', 'sessions', 'users', 'active_users', 'guests'], $chunk)->execute();
+        }
+        // Last sign-in: the last active day, or when they left.
+        foreach ($this->people as $id => $person) {
+            $at = $last[$id] ?? max($person['joined'], min($person['left'], strtotime($this->day(self::RECORDED + 5))));
+            User::updateAll(['last_login' => date('Y-m-d H:i:s', $at)], ['id' => $id]);
+        }
+    }
+
+    /**
+     * The states nobody can rebuild (status, language, time zone, reports
+     * open), as the daily runs of the recorded days would have seen them:
+     * the ones of today, of what already existed on the day.
+     */
+    private function states(): void
+    {
+        $rows = static fn(string $table) => (new \yii\db\Query())->from($table)->all();
+        $users = $rows('user');
+        $spaces = $rows('space');
+        $reports = Yii::$app->hasModule('reportcontent') ? $rows('report_content') : null;
+        // The totals too: a daily run writes all of them, the rebuild only the changes.
+        $totals = (new \yii\db\Query())->from(DailyValue::tableName())->orderBy(['day' => SORT_ASC])
+            ->where(['metric' => [Metrics::USERS_TOTAL, Metrics::SPACES_TOTAL, Metrics::CONTENT_TOTAL, Metrics::COMMENTS_TOTAL, Metrics::LIKES_TOTAL, Metrics::FILES_COUNT, Metrics::FILES_SIZE]])->all();
+        for ($d = self::RECORDED; $d > 0; $d--) {
+            $day = $this->day($d);
+            $there = static fn(array $row) => substr((string)$row['created_at'], 0, 10) <= $day;
+            $values = [
+                Metrics::USERS_STATUS => array_fill_keys(Metrics::USER_STATUSES, 0),
+                Metrics::USERS_NEVER_LOGGED_IN => ['' => 0],
+                Metrics::SPACES_STATUS => array_fill_keys(Metrics::SPACE_STATUSES, 0),
+                Metrics::SPACES_VISIBILITY => array_fill_keys(Metrics::SPACE_VISIBILITIES, 0),
+            ];
+            foreach ($totals as $total) {
+                if ($total['day'] <= $day) {
+                    $values[$total['metric']][$total['dimension']] = (int)$total['value'];
+                }
+            }
+            foreach (array_filter($users, $there) as $user) {
+                $values[Metrics::USERS_STATUS][Metrics::USER_STATUSES[$user['status']]]++;
+                if ((int)$user['status'] !== User::STATUS_ENABLED) {
+                    continue;
+                }
+                $values[Metrics::USERS_NEVER_LOGGED_IN][''] += $user['last_login'] === null ? 1 : 0;
+                foreach (['language' => Metrics::USERS_LANGUAGE, 'time_zone' => Metrics::USERS_TIMEZONE] as $column => $metric) {
+                    $key = (string)$user[$column] === '' ? 'default' : $user[$column];
+                    $values[$metric][$key] = ($values[$metric][$key] ?? 0) + 1;
+                }
+            }
+            foreach (array_filter($spaces, $there) as $space) {
+                $values[Metrics::SPACES_STATUS][Metrics::SPACE_STATUSES[$space['status']]]++;
+                $values[Metrics::SPACES_VISIBILITY][Metrics::SPACE_VISIBILITIES[$space['visibility']]]++;
+            }
+            if ($reports !== null) {
+                $values[Metrics::REPORTS_OPEN][''] = count(array_filter($reports, $there));
+            }
+            DailyStore::put($day, $values);
+        }
+        // Recorded day by day, not rebuilt.
+        DailyValue::updateAll(['source' => DailyValue::SOURCE_MEASURED], ['>=', 'day', $this->day(self::RECORDED)]);
+    }
+
+    /**
+     * Members of a space at a moment who had not left the community.
+     *
+     * @return int[]
+     */
+    private function present(int $space, int $at): array
+    {
+        return array_keys(array_filter($this->members[$space] ?? [], fn(int $since, int $user) => $since <= $at && $this->people[$user]['left'] > $at, ARRAY_FILTER_USE_BOTH));
+    }
+
+    /** @return int[]|null two different users registered at that moment */
+    private function two(int $at): ?array
+    {
+        $here = array_keys(array_filter($this->people, static fn(array $one) => $one['joined'] <= $at && $one['left'] > $at));
+        $a = $this->pick($here);
+        $b = $this->pick(array_diff($here, [$a]));
+
+        return $a === null || $b === null ? null : [$a, $b];
+    }
+
+    /** One of the users, who writes more more often. */
+    private function pick(array $users): ?int
+    {
+        $users = array_values($users);
+
+        return $users === [] ? null : $users[$this->weighted(array_map(fn(int $id) => $this->people[$id]['writes'], $users))];
+    }
+
+    private function day(int $ago): string
+    {
+        return date('Y-m-d', strtotime("-$ago days"));
     }
 
     /**
@@ -216,6 +491,8 @@ class DemoDataController extends Controller
         $zones = ['' => 35, 'Europe/Rome' => 40, 'Europe/Berlin' => 10, 'Europe/London' => 6, 'Europe/Paris' => 5, 'America/New_York' => 4];
         foreach ($users as $user) {
             if ((int)$user->id === 1) {
+                // The language of the screenshots.
+                User::updateAll(['language' => 'en-US'], ['id' => 1]);
                 continue;
             }
             User::updateAll([
@@ -226,7 +503,7 @@ class DemoDataController extends Controller
     }
 
     /**
-     * A device per active day of the last month: each user has a usual
+     * A device per active day: each user has a usual
      * device, some use a second one now and then.
      */
     private function devices(array $users): void
@@ -248,7 +525,7 @@ class DemoDataController extends Controller
         foreach ($users as $user) {
             $usual[$user->id] = [$this->weighted($weights), mt_rand(0, 99) < 40 ? $this->weighted($weights) : null];
         }
-        $rows = ActiveDay::find()->where(['>=', 'day', date('Y-m-d', strtotime('-31 days'))])->asArray()->all();
+        $rows = ActiveDay::find()->asArray()->all();
         foreach ($rows as $row) {
             [$first, $second] = $usual[$row['user_id']] ?? [0, null];
             $at = strtotime($row['day'] . ' 10:00');
@@ -262,49 +539,21 @@ class DemoDataController extends Controller
     }
 
     /**
-     * A month of samples every 10 minutes, busier on weekdays and in the
-     * working hours, and the users active per day.
-     */
-    private function onlineHistory(array $users): void
-    {
-        $start = strtotime('today') - 30 * 86400;
-        $rows = [];
-        for ($t = $start; $t < time(); $t += 600) {
-            $hour = (int)date('G', $t);
-            $weekday = (int)date('N', $t) <= 5;
-            $curve = max(0, sin(($hour - 6) / 16 * M_PI));
-            $online = (int)round(($weekday ? 14 : 5) * $curve + mt_rand(0, 2));
-            $active = (int)round($online * (0.3 + mt_rand(0, 30) / 100));
-            $rows[] = [date('Y-m-d H:i:s', $t), $online + 3, $online, $active, mt_rand(0, 3)];
-        }
-        foreach (array_chunk($rows, 500) as $chunk) {
-            Yii::$app->db->createCommand()->batchInsert(Sample::tableName(), ['sampled_at', 'sessions', 'users', 'active_users', 'guests'], $chunk)->execute();
-        }
-        for ($d = 30; $d >= 1; $d--) {
-            $day = date('Y-m-d', strtotime("-$d days"));
-            $weekday = (int)date('N', strtotime($day)) <= 5;
-            foreach ($users as $user) {
-                if (mt_rand(0, 99) < ($weekday ? 35 : 12)) {
-                    (new ActiveDay(['day' => $day, 'user_id' => $user->id]))->save(false);
-                }
-            }
-        }
-    }
-
-    /**
      * Sessions of users online now (some active in the last minutes) and
      * of guests, so that the figures of "now" match the history. They
      * expire like real ones.
      */
-    private function currentSessions(array $users): void
+    private function currentSessions(): void
     {
         $timeout = 14400; // authTimeout of the development image
-        foreach (array_slice($users, 1, 14) as $i => $user) {
+        // Some of the users active today.
+        $today = ActiveDay::find()->select('user_id')->where(['day' => date('Y-m-d')])->andWhere(['>', 'user_id', 1])->limit(14)->column();
+        foreach ($today as $i => $user) {
             $idle = $i < 5 ? mt_rand(0, 180) : mt_rand(600, 3600);
             Yii::$app->db->createCommand()->insert('user_http_session', [
                 'id' => bin2hex(random_bytes(16)),
                 'expire' => time() + $timeout - $idle,
-                'user_id' => $user->id,
+                'user_id' => $user,
                 'data' => '',
             ])->execute();
         }
@@ -319,13 +568,17 @@ class DemoDataController extends Controller
     }
 
     /**
-     * A date of the last two years, more often recent.
+     * A moment of the two years, more often recent, on the days and at the
+     * hours people write.
      */
-    private function recentDate(): string
+    private function moment(float $growth): int
     {
-        $days = (int)(self::DAYS * pow(mt_rand(0, 1000) / 1000, 1.8));
+        do {
+            $day = strtotime($this->day((int)(self::DAYS * pow(mt_rand(0, 100000) / 100000, $growth))));
+            $at = $day + $this->weighted(self::HOURS) * 3600 + mt_rand(0, 3599);
+        } while ($at > time() - 60 || $at < time() - (self::DAYS - 1) * 86400 || ((int)date('N', $day) > 5 && mt_rand(0, 99) < 55));
 
-        return date('Y-m-d H:i:s', time() - $days * 86400 - mt_rand(0, 86399));
+        return $at;
     }
 
     private function weighted(array $weights): int

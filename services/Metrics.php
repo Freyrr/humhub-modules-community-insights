@@ -264,7 +264,8 @@ class Metrics
     {
         if ($code === 'default' && $allowDefault) {
             return Yii::t('CommunityInsightsModule.base', 'Language of the platform ({language})', ['language' => self::languageLabel(
-                (string)(Yii::$app->settings->get('defaultLanguage') ?: Yii::$app->sourceLanguage ?: 'en-US'), false)]);
+                // Never chosen (e.g. installed from the console): HumHub speaks English (US).
+                (string)(Yii::$app->settings->get('defaultLanguage') ?: 'en-US'), false)]);
         }
         $languages = Yii::$app->params['availableLanguages'] ?? [];
         if (is_array($languages) && isset($languages[$code])) {

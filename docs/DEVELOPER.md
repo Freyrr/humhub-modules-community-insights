@@ -219,7 +219,7 @@ The activity by space and the spaces to follow name the spaces, so they are
 filtered with `Space::find()->visible()`, the rule HumHub uses for its own
 lists: private spaces only for their members. Who has *Manage spaces* sees
 every space: the module checks it itself, since `visible()` asks that
-permission of the profile of the user and not of the groups (HumHub 1.19.5)
+permission of the profile of the user and not of the groups (HumHub 1.19.5 and 1.19.6)
 and hides the private spaces from administrators who are not members. The cache holds the
 figures of every space and is shared by all the users; the filter runs
 after it and before the limit of 100 spaces. Only the console export,
@@ -273,10 +273,19 @@ sum; peaks: maximum; averages: average). The last 12 months start on a
 Monday, so that the first week is whole. The change of a total starts from
 its value at the end of the day before the period (`Series::totalAt()`): 0
 before the first day of a rebuilt history, unknown before a first measure.
+It ends at `$lastComplete`, like the flows shown next to it. The daily run
+stores the totals of today at its hour, and those of yesterday again at
+midnight (`Snapshot::before()`: the totals now without what was created
+today). `m261222_000000_messages` corrects, at the update, the messages
+recorded by 1.0.2 and 1.0.3.
 A custom period is a range too, written `2026-01-01_2026-03-31`
 (`Series::dates()` checks it), so that addresses, cache keys, file names
 and the console carry one value. `Series::$to` is then the last day
 chosen: what must refer to the current day uses `$today` and `$yesterday`.
+The figures that look back on recorded days (`Series::WINDOWS`) are read
+only from `Series::availableFrom()`, when their window is full; the ones
+in `Series::NOT_CARRIED` are not carried over days without a value. A flow
+is 0 from the first day of the metric, whatever the period.
 `Report` builds the tiles, charts
 and tables of each tab; `Exporter` writes the same data with PhpSpreadsheet
 (shipped with HumHub).
@@ -345,7 +354,7 @@ bash tests/bin/run-humhub-tests.sh            # unit and functional
 bash tests/bin/run-humhub-tests.sh unit --keep  # keep the containers for faster reruns
 ```
 
-The script starts MariaDB and the official `humhub/humhub:1.19.5` image (which
+The script starts MariaDB and the official `humhub/humhub:1.19.6` image (which
 ships Codeception and the HumHub test suite), installs the test database,
 gives the database another default collation, enables the module and runs
 the suites.
@@ -385,12 +394,15 @@ python tests/bin/make-module-image.py # resources/module_image.png; needs Pillow
 ```
 
 The script also adds demo data (`tests/bin/DemoDataController.php`, never
-shipped): 60 users, 5 spaces, 400 posts with comments and likes and 300
-files spread over two years, a month of users online and of devices,
-languages and time zones, then rebuilds the history. On an environment
-filled by an older version, `php yii community-insights-demo/devices` adds
-only the devices, languages and time zones. Private messages, reports and
-friendships need the modules Mail and Reported Content in `/data/modules`. The admin account is in the script (local development data only).
+shipped): 90 users, 7 spaces, 700 posts with comments and likes and 300
+files spread over two years, four months of recording (users online, active
+users, devices, languages and time zones), then rebuilds the history. The
+data holds together: who writes was a member of the space and active on
+that day, answers come after the content, nobody is online who is not
+active on the day. Private messages, reports and friendships are added too:
+the first two need the modules Mail and Reported Content in `/data/modules`,
+enabled by the script when they are there. The admin account is in the
+script (local development data only).
 
 `python tests/bin/build-marketplace-zip.py` builds `community-insights.zip`
 for the HumHub Marketplace, without the development tools of `tests/bin` and

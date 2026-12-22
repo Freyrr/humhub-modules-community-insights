@@ -192,8 +192,9 @@ class Exporter
         // The note of the table, when there is one, is a row above the
         // header: a sheet has no other place for it.
         $first = 1;
-        if (!empty($table['note'])) {
-            $this->writeRow($sheet, 1, [$table['note']]);
+        $note = implode(' ', array_filter([$table['waiting'] ?? null, $table['note'] ?? null]));
+        if ($note !== '') {
+            $this->writeRow($sheet, 1, [$note]);
             $first = 2;
         }
         $this->writeRow($sheet, $first, $header);

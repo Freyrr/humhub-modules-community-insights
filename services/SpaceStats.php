@@ -105,7 +105,7 @@ class SpaceStats
      * True for who has "Manage spaces", and so sees every space in the
      * administration. Space::find()->visible() means to let them through,
      * but asks the permissions of their profile instead of the ones of their
-     * groups (HumHub 1.19.5), and hides the private spaces they are not
+     * groups (HumHub 1.19.5 and 1.19.6), and hides the private spaces they are not
      * members of. An administrator acting as another user without access to
      * private content is left to visible().
      */

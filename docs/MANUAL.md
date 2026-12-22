@@ -36,10 +36,14 @@ the space itself (see *Statistics of a space*).
 
 Each tab starts with tiles of the current figures; the change shown under
 a tile is the change in the selected period, from the end of the day before
-it to now, against the change of the period of the same length just before
+it to yesterday (today is not complete, and the *new* figures leave it out
+too), against the change of the period of the same length just before
 ("+12 in the period (+9 in the previous one)"). A total recorded for the
 first time within the period changes from that first value: what was there
-before is unknown.
+before is unknown. The change can still differ a little from the *new*
+figures: it is what remains after the deletions, and the days recorded by
+versions before 1.0.4 have the total at the hour of the daily cron job of
+HumHub (18:00 by default) instead of the end of the day.
 
 ### Signals
 
@@ -445,13 +449,20 @@ a week or a month. The daily values are stored in the table
 
 | Kind | Measured | Over a week or a month |
 |---|---|---|
-| **Total** | At the daily run, the state at that moment | The value of the last day of the period |
+| **Total** | At the daily run, the state at that moment; when the day has ended, the next run sets users, spaces, content, comments, likes and files to the end of the day | The value of the last day of the period |
 | **New** | For each day that ended, what was created on it | The sum of the days |
 | **Peak** | For each day that ended, from the samples | The highest day |
-| **Average** | For each day that ended | The average of the days that have a value |
+| **Average** | For each day that ended | The average of the days recorded, the ones with 0 included |
 
 A total is carried forward: a day without a value (cron jobs not running)
-takes the last value before it. The value of the current day of a *new*
+takes the last value before it. Not so the figures that describe the days
+before them (active users per week and month, cohorts, concentration): after
+two days without a value there is a gap. The active users per week and
+month, the cohorts and the users back after a month also need all their
+days recorded: they start on the 7th, 30th, 30th and 31st day of the
+recording. Until then a note in place of the value says after how many days
+of monitoring, and from which date, the data will be available. A *new* figure is 0 on the days without any, from the first day
+it was ever recorded. The value of the current day of a *new*
 figure is recorded by the next daily run, so the current day has no value
 yet.
 

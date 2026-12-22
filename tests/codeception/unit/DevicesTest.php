@@ -338,6 +338,17 @@ class DevicesTest extends InsightsTestCase
         $this->assertStringContainsString('Mars/Olympus', implode('|', array_column($tables['users-timezone']['rows'], 0)));
         $this->assertNotSame('Mars/Olympus', Metrics::dimensionLabel(Metrics::USERS_TIMEZONE, 'Mars/Olympus'));
         \Yii::$app->db->createCommand()->update('user', ['language' => 'en-US', 'time_zone' => null], ['id' => 1])->execute();
+
+        // The language of the platform was never chosen: the one HumHub speaks, not an unknown code.
+        $language = \Yii::$app->settings->get('defaultLanguage');
+        \Yii::$app->settings->delete('defaultLanguage');
+        try {
+            $this->assertSame('Language of the platform (English (US))', Metrics::languageLabel('default'));
+        } finally {
+            if ($language !== null) {
+                \Yii::$app->settings->set('defaultLanguage', $language);
+            }
+        }
     }
 
     public function testATableOfDevicesThatCannotBeReadGivesAWarningNotAnError(): void

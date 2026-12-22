@@ -22,6 +22,17 @@ class Snapshot
 {
     private const MUTEX = 'community-insights-snapshot';
 
+    /** Totals with a creation date => what was created on the day. */
+    private const TOTALS = [
+        Metrics::USERS_TOTAL => Metrics::USERS_NEW,
+        Metrics::SPACES_TOTAL => Metrics::SPACES_NEW,
+        Metrics::CONTENT_TOTAL => Metrics::CONTENT_NEW,
+        Metrics::COMMENTS_TOTAL => Metrics::COMMENTS_NEW,
+        Metrics::LIKES_TOTAL => Metrics::LIKES_NEW,
+        Metrics::FILES_COUNT => Metrics::FILES_NEW,
+        Metrics::FILES_SIZE => Metrics::FILES_NEW_SIZE,
+    ];
+
     /**
      * Share of the samples expected in a day (at the interval set now)
      * below which the day is incomplete: a peak or an average of a few
@@ -61,7 +72,8 @@ class Snapshot
         $collector = new Collector();
         $this->module->startRecording();
 
-        DailyStore::putTotals($today, $collector->totals());
+        $totals = $collector->totals();
+        DailyStore::putTotals($today, $totals);
 
         // Days ended since the last run, at most $catchUpDays back and not
         // before the module was installed (older days are rebuilt).
@@ -106,6 +118,10 @@ class Snapshot
                 }
                 $completed++;
             }
+            // The total stored for yesterday was the one at the hour of its
+            // run (18:00 by default): now that the day has ended, the one at
+            // midnight, so that it agrees with what was created on the day.
+            DailyStore::putTotals($yesterday, self::before($totals, $collector->flows($today, $today)[$today] ?? []));
             $this->module->settings->set('lastCompletedDay', $yesterday);
         }
 
@@ -120,6 +136,27 @@ class Snapshot
             'deviceDaysDeleted' => $purged['deviceDays'],
             'seconds' => (int)round(microtime(true) - $started),
         ];
+    }
+
+    /**
+     * The totals without what was created today: the state at midnight, but
+     * for what was deleted since then. The figures without a creation date
+     * (status, language...) keep the value of the run.
+     *
+     * @param array<string, array<string, int>> $totals
+     * @param array<string, array<string, int>> $created
+     * @return array<string, array<string, int>>
+     */
+    private static function before(array $totals, array $created): array
+    {
+        $values = [];
+        foreach (self::TOTALS as $total => $new) {
+            foreach ($totals[$total] ?? [] as $dimension => $value) {
+                $values[$total][$dimension] = max(0, $value - ($created[$new][$dimension] ?? 0));
+            }
+        }
+
+        return $values;
     }
 
     /**

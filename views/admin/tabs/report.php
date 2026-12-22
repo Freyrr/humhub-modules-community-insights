@@ -98,10 +98,15 @@ $noData = Yii::t('CommunityInsightsModule.base', 'No data yet. The module record
         <div class="col-xl-6 mb-4">
             <figure class="ci-chart-card" id="community-insights-chart-<?= Html::encode($chart['id']) ?>">
                 <figcaption class="ci-chart-title"><?= Html::encode($chart['title']) ?></figcaption>
-                <?php if ($empty): ?>
+                <?php if ($empty && !empty($chart['waiting'])): ?>
+                    <p class="text-body-secondary ci-chart-empty ci-waiting"><?= implode('<br>', array_map([Html::class, 'encode'], $chart['waiting'])) ?></p>
+                <?php elseif ($empty): ?>
                     <p class="text-body-secondary ci-chart-empty"><?= isset($chart['empty']) ? Html::encode($chart['empty']) : $noData ?></p>
                 <?php else: ?>
                     <div class="ci-chart" data-ci-label="<?= Html::encode($chart['title']) ?>" data-ci-chart="<?= Html::encode(Json::encode($config)) ?>"></div>
+                    <?php foreach ($chart['waiting'] ?? [] as $waiting): ?>
+                        <p class="ci-chart-note ci-waiting text-body-secondary small"><?= Html::encode($waiting) ?></p>
+                    <?php endforeach; ?>
                     <?php if ($chart['note'] !== null): ?>
                         <p class="ci-chart-note text-body-secondary small"><?= Html::encode($chart['note']) ?></p>
                     <?php endif; ?>
@@ -206,6 +211,9 @@ $noData = Yii::t('CommunityInsightsModule.base', 'No data yet. The module record
     <?php if (!empty($table['note'])): ?>
         <p class="text-body-secondary small"><?= Html::encode($table['note']) ?></p>
     <?php endif; ?>
+    <?php if (!empty($table['waiting'])): ?>
+        <p class="ci-waiting text-body-secondary small"><?= Html::encode($table['waiting']) ?></p>
+    <?php endif; ?>
     <div class="table-responsive mb-4">
         <table class="table table-sm" id="community-insights-table-<?= Html::encode($table['id']) ?>">
             <thead>
@@ -217,7 +225,7 @@ $noData = Yii::t('CommunityInsightsModule.base', 'No data yet. The module record
             </thead>
             <tbody>
             <?php if ($table['rows'] === []): ?>
-                <tr><td colspan="<?= count($table['columns']) ?>" class="text-body-secondary"><?= isset($table['empty']) ? Html::encode($table['empty']) : $noData ?></td></tr>
+                <tr><td colspan="<?= count($table['columns']) ?>" class="text-body-secondary"><?= isset($table['waiting']) || isset($table['empty']) ? Html::encode($table['waiting'] ?? $table['empty']) : $noData ?></td></tr>
             <?php endif; ?>
             <?php foreach ($table['rows'] as $r => $row): ?>
                 <tr>

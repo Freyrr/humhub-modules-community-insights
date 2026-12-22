@@ -101,7 +101,7 @@ class Report
                 $this->kpi(Metrics::label(Metrics::USERS_TOTAL), $s->latest(Metrics::USERS_TOTAL), $this->change(Metrics::USERS_TOTAL)),
                 $this->kpi(Yii::t('CommunityInsightsModule.base', 'Online now'), $now['users'],
                     Yii::t('CommunityInsightsModule.base', '{count} active in the last {minutes} minutes', ['count' => $now['active_users'] ?? '–', 'minutes' => $this->module->getActiveMinutes()])),
-                $this->kpi(Metrics::label(Metrics::ACTIVE_MONTH), $s->latest(Metrics::ACTIVE_MONTH)),
+                $this->kpi(Metrics::label(Metrics::ACTIVE_MONTH), $s->latest(Metrics::ACTIVE_MONTH), null, Metrics::UNIT_COUNT, Metrics::ACTIVE_MONTH),
                 $this->kpi(Metrics::label(Metrics::SPACES_TOTAL), $s->latest(Metrics::SPACES_TOTAL), $this->change(Metrics::SPACES_TOTAL)),
                 $this->kpi(Metrics::label(Metrics::CONTENT_TOTAL), $s->latest(Metrics::CONTENT_TOTAL), $this->change(Metrics::CONTENT_TOTAL)),
                 $this->kpi(Metrics::label(Metrics::FILES_SIZE), $s->latest(Metrics::FILES_SIZE), $this->change(Metrics::FILES_SIZE), Metrics::UNIT_BYTES),
@@ -145,7 +145,7 @@ class Report
                 $this->kpi(Metrics::label(Metrics::USERS_NEVER_LOGGED_IN), $s->latest(Metrics::USERS_NEVER_LOGGED_IN),
                     Yii::t('CommunityInsightsModule.base', 'Only enabled accounts are counted')),
                 $this->kpi(Yii::t('CommunityInsightsModule.base', 'Stickiness'), $dau !== null && $mau ? (int)round($dau / $mau * 100) : null,
-                    Yii::t('CommunityInsightsModule.base', 'How many of the monthly active users come back every day'), 'percent'),
+                    Yii::t('CommunityInsightsModule.base', 'How many of the monthly active users come back every day'), 'percent', Metrics::ACTIVE_MONTH),
             ],
             'charts' => [
                 $this->chart('users-total', Metrics::label(Metrics::USERS_TOTAL), 'line', [$this->one(Metrics::USERS_TOTAL)]),
@@ -191,6 +191,12 @@ class Report
         }
         usort($rows, static fn(array $a, array $b) => strcmp((string)$b[0], (string)$a[0]));
         $rows = array_slice($rows, 0, 24);
+        $cohorts = $this->table('cohorts', Yii::t('CommunityInsightsModule.base', 'Cohorts by month of registration'), [
+            Yii::t('CommunityInsightsModule.base', 'Registered in'),
+            Yii::t('CommunityInsightsModule.base', 'Users'),
+            Yii::t('CommunityInsightsModule.base', 'Active in the last 30 days (%)'),
+        ], ['text', 'count', 'count'], $rows);
+        $cohorts['waiting'] = array_filter(array_column($rows, 2), 'is_int') === [] ? $this->waiting(Metrics::COHORT_ACTIVE) : null;
 
         $heatmap = (new Engagement())->publishingHeatmap(90);
         $heatmap['days'] = self::weekdayLabels();
@@ -200,13 +206,15 @@ class Report
                 $this->kpi(Metrics::label(Metrics::AUTHORS_MONTH), $authorsMonth,
                     Yii::t('CommunityInsightsModule.base', 'Users who wrote or reacted in the last 30 days')),
                 $this->kpi(Yii::t('CommunityInsightsModule.base', 'Authors among the active'), $ratio,
-                    Yii::t('CommunityInsightsModule.base', 'Share of the monthly active users who write or react, in percent'), 'percent'),
+                    Yii::t('CommunityInsightsModule.base', 'Share of the monthly active users who write or react, in percent'), 'percent', Metrics::ACTIVE_MONTH),
                 $this->kpi(Metrics::label(Metrics::AUTHORS_CONCENTRATION), $s->latest(Metrics::AUTHORS_CONCENTRATION),
                     Yii::t('CommunityInsightsModule.base', 'Share of the last 30 days written by the 10 most active authors'), 'percent'),
                 $this->kpi(Metrics::label(Metrics::SPACES_ACTIVE), $s->latest(Metrics::SPACES_ACTIVE),
                     Yii::t('CommunityInsightsModule.base', 'Spaces with content in the last 30 days')),
-                $this->kpi(Metrics::label(Metrics::USERS_REACTIVATED), $s->total(Metrics::USERS_REACTIVATED),
-                    $s->label()),
+                $this->kpi(Metrics::label(Metrics::USERS_REACTIVATED),
+                    // Not known yet is not 0.
+                    $this->waiting(Metrics::USERS_REACTIVATED) === null ? $s->total(Metrics::USERS_REACTIVATED) : null,
+                    $s->label(), Metrics::UNIT_COUNT, Metrics::USERS_REACTIVATED),
             ],
             'charts' => [
                 $this->chart('authors', Yii::t('CommunityInsightsModule.base', 'Authors'), 'line', [
@@ -223,11 +231,7 @@ class Report
                 ]),
             ],
             'tables' => [
-                $this->table('cohorts', Yii::t('CommunityInsightsModule.base', 'Cohorts by month of registration'), [
-                    Yii::t('CommunityInsightsModule.base', 'Registered in'),
-                    Yii::t('CommunityInsightsModule.base', 'Users'),
-                    Yii::t('CommunityInsightsModule.base', 'Active in the last 30 days (%)'),
-                ], ['text', 'count', 'count'], $rows),
+                $cohorts,
                 $this->cohortTriangle(),
             ],
             'heatmap' => [
@@ -275,6 +279,7 @@ class Report
                 ->from(DailyValue::tableName())
                 ->where(['between', 'day', min($cohorts) . '-01', $this->series->yesterday])
                 ->andWhere(['metric' => Metrics::COHORT_ACTIVE, 'dimension' => $cohorts])
+                ->andFilterWhere(['>=', 'day', $this->series->availableFrom(Metrics::COHORT_ACTIVE)])
                 ->andWhere(new Expression('day > LAST_DAY(day) - INTERVAL 7 DAY'))
                 ->orderBy(['day' => SORT_ASC])
                 ->all();
@@ -290,6 +295,7 @@ class Report
             array_map(static fn(int $m) => '+' . $m, $months)
         );
         $tableRows = [];
+        $measured = false;
         foreach ($byCohort as $cohort => $values) {
             $row = [$cohort];
             foreach ($months as $m) {
@@ -298,6 +304,7 @@ class Report
                 $endOfMonth = date('Y-m-t', strtotime($month . '-01'));
                 $row[] = $endOfMonth > $this->series->yesterday ? null : ($values[$month] ?? null);
             }
+            $measured = $measured || array_filter($row, 'is_int') !== [];
             $tableRows[] = $row;
         }
 
@@ -305,6 +312,7 @@ class Report
             'id' => 'cohorts-triangle',
             'title' => Yii::t('CommunityInsightsModule.base', 'Retention of the cohorts'),
             'note' => Yii::t('CommunityInsightsModule.base', 'Share of the cohort active in the 30 days up to the end of each month after the registration (+0 is the month of the registration itself), in percent. The empty cells are the months before the start of the recording or not ended yet: the activity of a day cannot be rebuilt. The most recent 12 cohorts.'),
+            'waiting' => $measured ? null : $this->waiting(Metrics::COHORT_ACTIVE, true),
             'columns' => $columns,
             'formats' => array_merge(['text'], array_fill(0, count($months), 'percent')),
             'rows' => $tableRows,
@@ -572,12 +580,14 @@ class Report
         $chart['note'] = self::answersNote();
         $chart['empty'] = Yii::t('CommunityInsightsModule.base', 'No content of this period can be counted yet: it needs {days} days to be answered.', ['days' => Answers::DAYS]);
 
+        $none = $answers['total'] > 0 ? null : $chart['empty'];
+
         return [
             'kpis' => [
                 $this->kpi(Yii::t('CommunityInsightsModule.base', 'Content with an answer'), $answers['total'] > 0 ? (int)round($answers['answered'] / $answers['total'] * 100) : null,
-                    Yii::t('CommunityInsightsModule.base', 'A comment or a like of another user within {days} days', ['days' => Answers::DAYS]), 'percent'),
+                    $none ?? Yii::t('CommunityInsightsModule.base', 'A comment or a like of another user within {days} days', ['days' => Answers::DAYS]), 'percent'),
                 $this->kpi(Yii::t('CommunityInsightsModule.base', 'Time to the first answer'), $answers['minutes'],
-                    Yii::t('CommunityInsightsModule.base', 'The median: half of the answers came earlier'), 'minutes'),
+                    $none ?? Yii::t('CommunityInsightsModule.base', 'The median: half of the answers came earlier'), 'minutes'),
             ],
             'charts' => [$chart],
             'alerts' => [],
@@ -945,10 +955,13 @@ class Report
         $all = $this->series->get($metric);
         $series = [];
         foreach ($top as $dimension) {
+            // A type without anything in the period keeps its place, so that
+            // the others keep the color they have in the chart next to it.
+            $all[$dimension] ??= $this->series->get($metric, [$dimension])[$dimension] ?? null;
             if (isset($all[$dimension])) {
                 $series[] = $this->fromSeries($all[$dimension], Metrics::dimensionLabel($metric, $dimension), $dimension, $this->isPartial($metric));
-                unset($all[$dimension]);
             }
+            unset($all[$dimension]);
         }
         if ($all !== []) {
             $series[] = $this->fromSeries(Series::add($all, count($this->series->buckets())), Yii::t('CommunityInsightsModule.base', 'Other'), 'other',
@@ -1004,11 +1017,45 @@ class Report
         return $chart;
     }
 
+    /**
+     * "Data available after 30 days of monitoring (from May 1, 2026)" for a
+     * metric that needs several days of recording and has none of them in the
+     * period; null when it does not, or when the days are there. Only for what
+     * has no value: who calls it checks.
+     *
+     * @param bool $monthEnd the value is read at the end of a month
+     */
+    private function waiting(string $metric, bool $monthEnd = false): ?string
+    {
+        $day = $this->series->availableFrom($metric);
+        if ($day !== null && $monthEnd) {
+            $day = date('Y-m-t', strtotime($day));
+        }
+        if ($day === null || $day <= ($monthEnd ? $this->series->yesterday : $this->series->lastComplete)) {
+            return null;
+        }
+
+        return Yii::t('CommunityInsightsModule.base', 'Data available after {days} days of monitoring (from {date}).', [
+            'days' => $this->series->daysNeeded($metric),
+            // The figures of a day are there when it has ended.
+            'date' => Yii::$app->formatter->asDate(date('Y-m-d', strtotime($day . ' +1 day')), 'medium'),
+        ]);
+    }
+
     private function chart(string $id, string $title, string $type, array $series, bool $stacked = false, string $unit = Metrics::UNIT_COUNT): array
     {
         $partial = array_filter($series, static fn(array $one) => $one['partial']) !== [];
+        // The lines without any value yet, and when they will have one.
+        $waiting = [];
+        foreach ($series as $one) {
+            $text = array_filter($one['values'], 'is_int') === [] ? $this->waiting($one['key']) : null;
+            if ($text !== null) {
+                $waiting[] = count($series) > 1 ? $one['label'] . ': ' . $text : $text;
+            }
+        }
 
         return [
+            'waiting' => $waiting,
             // A week or a month not ended: its sums, peaks and averages
             // still grow (today is counted from the next daily run).
             'incomplete' => $partial ? $this->series->incomplete() : -1,
@@ -1030,13 +1077,18 @@ class Report
         return ['id' => $id, 'title' => $title, 'note' => null, 'columns' => $columns, 'formats' => $formats, 'rows' => $rows];
     }
 
-    private function kpi(string $label, ?int $value, ?string $hint = null, string $unit = Metrics::UNIT_COUNT): array
+    private function kpi(string $label, ?int $value, ?string $hint = null, string $unit = Metrics::UNIT_COUNT, ?string $needs = null): array
     {
+        // Without a value, why: the metric it needs has too few days recorded.
+        if ($value === null && $needs !== null) {
+            $hint = $this->waiting($needs) ?? $hint;
+        }
+
         return ['label' => $label, 'value' => $value, 'hint' => $hint, 'unit' => $unit];
     }
 
     /**
-     * "+12 in the period (+9 before)" for a total: the last value minus
+     * "+12 in the period (+9 before)" for a total: its value yesterday minus
      * the one at the end of the day before the period, so that the first day
      * counts too, against the same difference of the same number of days
      * just before. "Since the start" has no period before.
@@ -1049,11 +1101,13 @@ class Report
         }
         $dayBefore = date('Y-m-d', strtotime($this->series->from . ' -1 day'));
         $start = $this->series->totalAt($metric, $dayBefore);
-        if ($start === null && count($values) < 2) {
+        // To the last complete day, like the new users, content... next to it.
+        $end = $this->series->lastComplete < $this->series->from ? null : $this->series->totalAt($metric, $this->series->lastComplete);
+        if ($end === null || ($start === null && count($values) < 2)) {
             return null;
         }
         // Recorded for the first time within the period: from that value.
-        $change = end($values) - ($start ?? $values[0]);
+        $change = $end - ($start ?? $values[0]);
         $formatted = $this->formatChange($metric, $change);
         $inPeriod = Yii::t('CommunityInsightsModule.base', '{change} in the period', ['change' => $formatted]);
 
