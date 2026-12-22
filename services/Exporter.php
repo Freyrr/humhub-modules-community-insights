@@ -95,7 +95,7 @@ class Exporter
             }
         }
         if ($format === self::FORMAT_XLSX) {
-            $this->notesSheet($spreadsheet, $report, in_array(Report::TAB_INTERACTIONS, $tabs, true));
+            $this->notesSheet($spreadsheet, $report, in_array(Report::TAB_INTERACTIONS, $tabs, true), in_array(Report::TAB_CONTENT, $tabs, true));
         }
         $spreadsheet->setActiveSheetIndex(0);
 
@@ -245,7 +245,7 @@ class Exporter
                 [$labels[Report::TAB_ENGAGEMENT], Yii::t('CommunityInsightsModule.base', 'Who writes, not only who reads: the authors per day, week and month, the concentration of the contributions in the top 10 authors, the spaces alive, the members back after an absence, the cohorts by month of registration and when the community writes.')],
                 [$labels[Report::TAB_USERS], Yii::t('CommunityInsightsModule.base', 'Registered users and new users, the active users per day, week and month, the stickiness, the users by status, by language and by time zone.')],
                 [$labels[Report::TAB_ONLINE], Yii::t('CommunityInsightsModule.base', 'The users online and active now and per day, the devices, browsers and systems when they are recorded, the sheet of the last 24 hours and the sheet of the weekly pattern (the average users online by weekday and hour).')],
-                [$labels[Report::TAB_CONTENT], Yii::t('CommunityInsightsModule.base', 'The content and the new content by type, the comments and the likes.')],
+                [$labels[Report::TAB_CONTENT], Yii::t('CommunityInsightsModule.base', 'The content and the new content by type, the comments and the likes, how much content gets an answer from other users.')],
                 [$labels[Report::TAB_INTERACTIONS], Yii::t('CommunityInsightsModule.base', 'The private messages, the reported content and the friendships, when their modules are enabled.')],
                 [$labels[Report::TAB_FILES], Yii::t('CommunityInsightsModule.base', 'The files by type, their number and their sizes, the storage used.')],
                 [$labels[Report::TAB_SPACES], Yii::t('CommunityInsightsModule.base', 'The spaces by status and by visibility, the new spaces, the activity of each space and the spaces to follow.')],
@@ -285,7 +285,7 @@ class Exporter
         $this->autoSize($sheet, 2);
     }
 
-    private function notesSheet(Spreadsheet $spreadsheet, Report $report, bool $interactions = false): void
+    private function notesSheet(Spreadsheet $spreadsheet, Report $report, bool $interactions = false, bool $answers = false): void
     {
         $sheet = $this->addSheet($spreadsheet, Yii::t('CommunityInsightsModule.base', 'Notes'));
         $series = $report->series;
@@ -297,7 +297,7 @@ class Exporter
         $lines = [
             ['Community Insights', Yii::$app->name],
             [Yii::t('CommunityInsightsModule.base', 'Generated'), Yii::$app->formatter->asDatetime(time(), 'medium')],
-            [Yii::t('CommunityInsightsModule.base', 'Period'), Series::rangeLabels()[$series->range] . ' (' . $series->from . ' - ' . $series->to . ')'],
+            [Yii::t('CommunityInsightsModule.base', 'Period'), $series->label() . ' (' . $series->from . ' - ' . $series->to . ')'],
             [Yii::t('CommunityInsightsModule.base', 'One row per'), $steps[$series->step]],
             [Yii::t('CommunityInsightsModule.base', 'Totals'), Yii::t('CommunityInsightsModule.base', 'Value on the last day of the period.')],
             [Yii::t('CommunityInsightsModule.base', 'New'), Yii::t('CommunityInsightsModule.base', 'Sum of the days of the period. The current day is counted from the next daily run.')],
@@ -313,6 +313,12 @@ class Exporter
             [Yii::t('CommunityInsightsModule.base', 'Privacy'), Yii::t('CommunityInsightsModule.base', 'Only aggregated figures; no data of single users.')],
             [Yii::t('CommunityInsightsModule.base', 'Devices'), Yii::t('CommunityInsightsModule.base', 'Signed-in users only, recorded once a day as kind of device, browser and system (no user agent, no IP address); a user with two devices counts in both.')],
         ];
+        if ($answers) {
+            $lines[] = [Yii::t('CommunityInsightsModule.base', 'Answers to the content'), Report::answersNote()];
+        }
+        foreach ($series->notes() as $note) {
+            $lines[] = [Yii::t('CommunityInsightsModule.base', 'Period'), $note];
+        }
         // Why some interactions have no sheet or no column.
         if ($interactions) {
             foreach ((new Interactions($this->module))->alerts() as $alert) {

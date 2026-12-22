@@ -65,8 +65,9 @@ class Module extends \humhub\components\Module
     public int $deviceDayRetentionDays = 35;
 
     /**
-     * Seconds the activity by space (Spaces tab) is kept in the cache of
-     * HumHub before it is read again; 0 reads it at every page.
+     * Seconds the activity by space, the spaces to follow (Spaces tab) and
+     * the answers to the content (Content tab) are kept in the cache of
+     * HumHub before they are read again; 0 reads them at every page.
      */
     public int $spaceRankingCacheSeconds = 300;
 

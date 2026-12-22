@@ -27,16 +27,26 @@ class Series
     public const RANGE_ALL = 'all';
     public const RANGES = [self::RANGE_30D, self::RANGE_90D, self::RANGE_1Y, self::RANGE_ALL];
 
+    /** Earliest day of a custom period; older dates are moved here (HumHub is younger). */
+    public const FIRST_DATE = '2010-01-01';
+    /** Longest custom periods shown per day and per week, in days. */
+    private const MAX_DAYS_BY_DAY = 92;
+    private const MAX_DAYS_BY_WEEK = 731;
+
     public const STEP_DAY = 'day';
     public const STEP_WEEK = 'week';
     public const STEP_MONTH = 'month';
 
+    /** One of RANGES, or the dates of a custom period (see customRange()). */
     public readonly string $range;
     public readonly string $step;
     public readonly string $from;
     public readonly string $to;
-    /** Last day whose flows and activity are complete (yesterday). */
+    /** Last day of the period whose flows and activity are complete: yesterday, or the end of a period of the past. */
     public readonly string $lastComplete;
+    /** The current day, whatever the period: for the figures that do not depend on it. */
+    public readonly string $today;
+    public readonly string $yesterday;
 
     /** @var array<int, array{start: string, end: string}> */
     private array $buckets;
@@ -47,22 +57,132 @@ class Series
     public function __construct(string $range = self::RANGE_30D, ?int $now = null)
     {
         $now ??= time();
-        $this->range = in_array($range, self::RANGES, true) ? $range : self::RANGE_30D;
-        $this->to = date('Y-m-d', $now);
-        $this->lastComplete = date('Y-m-d', strtotime($this->to . ' -1 day'));
-        $this->from = match ($this->range) {
+        $custom = self::dates($range, $now);
+        $this->range = match (true) {
+            $custom !== null => self::customRange(...$custom),
+            in_array($range, self::RANGES, true) => $range,
+            default => self::RANGE_30D,
+        };
+        $this->today = date('Y-m-d', $now);
+        $this->yesterday = date('Y-m-d', strtotime($this->today . ' -1 day'));
+        $this->to = $custom[1] ?? $this->today;
+        $this->lastComplete = min($this->to, $this->yesterday);
+        $this->from = $custom[0] ?? match ($this->range) {
             self::RANGE_90D => date('Y-m-d', strtotime($this->to . ' -89 days')),
             // From a Monday: a first week cut short would look like a drop.
             self::RANGE_1Y => date('Y-m-d', strtotime(date('Y-m-d', strtotime($this->to . ' -364 days')) . ' monday this week')),
             self::RANGE_ALL => $this->firstDay(),
             default => date('Y-m-d', strtotime($this->to . ' -29 days')),
         };
-        $this->step = match ($this->range) {
-            self::RANGE_1Y => self::STEP_WEEK,
-            self::RANGE_ALL => self::STEP_MONTH,
-            default => self::STEP_DAY,
+        $this->step = match (true) {
+            $this->range === self::RANGE_1Y => self::STEP_WEEK,
+            $this->range === self::RANGE_ALL => self::STEP_MONTH,
+            $custom === null || $this->days() <= self::MAX_DAYS_BY_DAY => self::STEP_DAY,
+            $this->days() <= self::MAX_DAYS_BY_WEEK => self::STEP_WEEK,
+            default => self::STEP_MONTH,
         };
         $this->buckets = $this->makeBuckets();
+    }
+
+    /**
+     * The range of a custom period, from the first to the last day included:
+     * the text used in addresses, file names and in the console.
+     */
+    public static function customRange(string $from, string $to): string
+    {
+        return $from . '_' . $to;
+    }
+
+    /**
+     * The first and the last day of a custom period: in order, and not after
+     * today. Null when the range is not one, or its dates do not exist or
+     * are all in the future.
+     *
+     * @return array{0: string, 1: string}|null
+     */
+    public static function dates(string $range, ?int $now = null): ?array
+    {
+        if (!preg_match('/^(\d{4})-(\d\d)-(\d\d)_(\d{4})-(\d\d)-(\d\d)$/D', $range, $m)
+            || !checkdate((int)$m[2], (int)$m[3], (int)$m[1]) || !checkdate((int)$m[5], (int)$m[6], (int)$m[4])) {
+            return null;
+        }
+        $days = explode('_', $range);
+        sort($days);
+        $from = max($days[0], self::FIRST_DATE);
+        $to = min($days[1], date('Y-m-d', $now ?? time()));
+
+        return $from <= $to ? [$from, $to] : null;
+    }
+
+    public static function isValid(string $range): bool
+    {
+        return in_array($range, self::RANGES, true) || self::dates($range) !== null;
+    }
+
+    /**
+     * The range asked by a page: the dates of its form, when sent, or the range.
+     */
+    public static function requested(string $range, string $from, string $to): string
+    {
+        return $from === '' && $to === '' ? $range : self::customRange($from, $to);
+    }
+
+    public static function rangeLabel(string $range): string
+    {
+        $dates = self::dates($range);
+        if ($dates === null) {
+            return self::rangeLabels()[$range] ?? $range;
+        }
+
+        return implode(' – ', array_map(static fn(string $day) => Yii::$app->formatter->asDate($day, 'medium'), array_unique($dates)));
+    }
+
+    /**
+     * Name of the period, for the figures that refer to it.
+     */
+    public function label(): string
+    {
+        return self::rangeLabel($this->range);
+    }
+
+    /**
+     * Days of the period, the first and the last included.
+     */
+    public function days(): int
+    {
+        return (int)(new \DateTimeImmutable($this->from))->diff(new \DateTimeImmutable($this->to))->days + 1;
+    }
+
+    /**
+     * Index of the week or month not ended yet, whose sums, peaks and
+     * averages still grow; -1 when there is none.
+     */
+    public function incomplete(): int
+    {
+        return $this->step === self::STEP_DAY || $this->to < $this->today ? -1 : count($this->buckets) - 1;
+    }
+
+    /**
+     * What to know to read a custom period.
+     *
+     * @return string[]
+     */
+    public function notes(): array
+    {
+        $notes = [];
+        if (self::dates($this->range) === null) {
+            return $notes;
+        }
+        if ($this->to < $this->today) {
+            $notes[] = Yii::t('CommunityInsightsModule.base', 'A period of the past: the totals are the ones of its last day. What is read now (users online, members, the tables that say so) does not depend on the period.');
+        }
+        if ($this->step !== self::STEP_DAY) {
+            $notes[] = $this->step === self::STEP_WEEK
+                ? Yii::t('CommunityInsightsModule.base', 'One point per week: the first and the last can be shorter, because the period starts and ends on the days chosen.')
+                : Yii::t('CommunityInsightsModule.base', 'One point per month: the first and the last can be shorter, because the period starts and ends on the days chosen.');
+        }
+
+        return $notes;
     }
 
     /**
@@ -117,7 +237,8 @@ class Series
         $pattern = match ($this->step) {
             self::STEP_MONTH => 'MMM yyyy',
             self::STEP_WEEK => 'd MMM yy',
-            default => 'd MMM',
+            // A custom period of another year says which.
+            default => substr($this->to, 0, 4) === substr($this->today, 0, 4) ? 'd MMM' : 'd MMM yy',
         };
 
         return array_map(static fn(array $bucket) => $formatter->asDate($bucket['start'], $pattern), $this->buckets);
@@ -222,7 +343,7 @@ class Series
 
     /**
      * The values of several metrics on the last complete day that has all of
-     * them, in the last 30 days, whatever the period; null when there is none.
+     * them, in the last 30 days of the period; null when there is none.
      *
      * @param string[] $metrics metrics without dimensions
      * @return array<string, int>|null metric => value
@@ -388,6 +509,10 @@ class Series
             };
             $buckets[] = ['start' => $start, 'end' => min($this->to, date('Y-m-d', strtotime($next . ' -1 day')))];
             $start = $next;
+        }
+        // The days chosen, not the week or month they are in.
+        if (self::dates($this->range) !== null) {
+            $buckets[0]['start'] = $this->from;
         }
 
         return $buckets;

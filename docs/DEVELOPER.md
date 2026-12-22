@@ -196,6 +196,17 @@ members by join day), since who left is not kept by HumHub. The page in the spac
 `ViewSpaceInsights` (owner and administrators by default) or *See admin
 information*.
 
+### Answers to the content
+
+`Answers` reads them live too, for the period: an answer comes days after
+the content, so a daily value would have to be corrected later, and all the
+dates needed are in HumHub also for the past. One query finds, for each
+content of the period, its first comment and its first like of another user
+within 7 days (correlated on `content_id`, indexed in both tables), and
+groups them by day, kind and minutes; the median is computed on those
+groups. `ReadCache` keeps the result, as for the lists of spaces. An error
+leaves a warning in the tab and the other figures as they are.
+
 ## Access
 
 The module page needs *See admin information* (access rule of
@@ -262,6 +273,10 @@ sum; peaks: maximum; averages: average). The last 12 months start on a
 Monday, so that the first week is whole. The change of a total starts from
 its value at the end of the day before the period (`Series::totalAt()`): 0
 before the first day of a rebuilt history, unknown before a first measure.
+A custom period is a range too, written `2026-01-01_2026-03-31`
+(`Series::dates()` checks it), so that addresses, cache keys, file names
+and the console carry one value. `Series::$to` is then the last day
+chosen: what must refer to the current day uses `$today` and `$yesterday`.
 `Report` builds the tiles, charts
 and tables of each tab; `Exporter` writes the same data with PhpSpreadsheet
 (shipped with HumHub).
@@ -342,7 +357,8 @@ the suites.
 | `unit/SnapshotTest` | Totals, what was created per day, active users, users online per day, cleanup |
 | `unit/DailyStoreTest` | Writing the daily values: measured values win over rebuilt ones |
 | `unit/BackfillTest` | Rebuild of the history, measured values kept, rebuild again, repeated requests, failures |
-| `unit/SeriesTest` | Days, weeks and months, totals carried forward, flows, peaks and averages |
+| `unit/SeriesTest` | Days, weeks and months, custom periods, totals carried forward, flows, peaks and averages |
+| `unit/AnswersTest` | Content with an answer, time to the first one, days needed, same sums per day, week and month |
 | `unit/EngagementTest` | Authors, concentration, spaces alive, returns, cohorts |
 | `unit/SignalsTest` | The traffic lights of the Overview |
 | `unit/ReportTest` | The figures of the tabs |

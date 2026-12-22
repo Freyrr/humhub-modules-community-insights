@@ -13,7 +13,7 @@ use humhub\modules\communityInsights\models\ConfigureForm;
 use humhub\modules\communityInsights\Module;
 use humhub\modules\communityInsights\services\Exporter;
 use humhub\modules\communityInsights\services\Report;
-use humhub\modules\communityInsights\services\Series;
+use yii\helpers\Url;
 
 /* @var $this View */
 /* @var $tab string */
@@ -66,14 +66,7 @@ $tabUrl = static fn(string $one) => $one === AdminController::TAB_SETTINGS
             <?= $this->render('tabs/settings', ['model' => $model, 'module' => $module]) ?>
         <?php else: ?>
             <div class="ci-toolbar d-flex flex-wrap align-items-center gap-2 mb-3">
-                <div class="btn-group btn-group-sm ci-periods" role="group" aria-label="<?= Html::encode(Yii::t('CommunityInsightsModule.base', 'Period')) ?>">
-                    <?php foreach (Series::rangeLabels() as $one => $label): ?>
-                        <?= Html::a(Html::encode($label), ['index', 'tab' => $tab, 'range' => $one], [
-                            'class' => 'btn ' . ($one === $range ? 'btn-primary' : 'btn-light'),
-                            'aria-current' => $one === $range ? 'page' : null,
-                        ]) ?>
-                    <?php endforeach; ?>
-                </div>
+                <?= $this->render('_period', ['range' => $range, 'url' => static fn(array $params) => Url::to(['index', 'tab' => $tab] + $params)]) ?>
                 <div class="dropdown ms-auto">
                     <button class="btn btn-light btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" id="community-insights-export">
                         <i class="fa fa-download"></i> <?= Yii::t('CommunityInsightsModule.base', 'Export') ?>

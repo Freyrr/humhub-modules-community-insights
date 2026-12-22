@@ -24,6 +24,8 @@ $format = static function ($value, string $unit) use ($formatter): string {
         Metrics::UNIT_BYTES, 'bytes' => $formatter->asShortSize($value, 1),
         'percent' => $formatter->asInteger($value) . ' %',
         'decimal' => $formatter->asDecimal($value, 1),
+        // From a day on the minutes say nothing; less than a minute is 1.
+        'minutes' => Html::encode($formatter->asDuration(60 * ($value >= 1440 ? (int)round($value / 60) * 60 : max(1, $value)))),
         'text' => Html::encode($value),
         'date' => Html::encode($formatter->asDate($value, 'medium')),
         default => $formatter->asInteger($value),
@@ -61,6 +63,9 @@ $noData = Yii::t('CommunityInsightsModule.base', 'No data yet. The module record
         <?php endif; ?>
     </div>
 <?php endif; ?>
+<?php foreach ($data['periodNotes'] ?? [] as $note): ?>
+    <p class="text-body-secondary small mb-2"><?= Html::encode($note) ?></p>
+<?php endforeach; ?>
 <div class="ci-kpis mb-4">
     <?php foreach ($data['kpis'] as $kpi): ?>
         <div class="ci-kpi">
@@ -94,7 +99,7 @@ $noData = Yii::t('CommunityInsightsModule.base', 'No data yet. The module record
             <figure class="ci-chart-card" id="community-insights-chart-<?= Html::encode($chart['id']) ?>">
                 <figcaption class="ci-chart-title"><?= Html::encode($chart['title']) ?></figcaption>
                 <?php if ($empty): ?>
-                    <p class="text-body-secondary ci-chart-empty"><?= $noData ?></p>
+                    <p class="text-body-secondary ci-chart-empty"><?= isset($chart['empty']) ? Html::encode($chart['empty']) : $noData ?></p>
                 <?php else: ?>
                     <div class="ci-chart" data-ci-label="<?= Html::encode($chart['title']) ?>" data-ci-chart="<?= Html::encode(Json::encode($config)) ?>"></div>
                     <?php if ($chart['note'] !== null): ?>

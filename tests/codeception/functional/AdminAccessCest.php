@@ -161,6 +161,28 @@ class AdminAccessCest
         $I->see(Space::findOne(['visibility' => Space::VISIBILITY_NONE])->name, '#community-insights-table-spaces-activity');
     }
 
+    public function testACustomPeriod(FunctionalTester $I): void
+    {
+        $I->amAdmin();
+        $I->amOnRoute('/community-insights/admin', ['tab' => 'content']);
+        $I->submitForm('#community-insights-period-form', ['from' => '2020-02-01', 'to' => '2020-02-10']);
+        $I->seeResponseCodeIs(200);
+        $I->see('Feb 1, 2020 – Feb 10, 2020', '#community-insights-period');
+        $I->see('Published at the end of the period');
+        // The other tabs and the export keep it.
+        $I->seeInSource('range=2020-02-01_2020-02-10');
+        $I->click('#community-insights-tab-users');
+        $I->see('Feb 1, 2020 – Feb 10, 2020', '#community-insights-period');
+
+        foreach ([['from' => '2020-02-31', 'to' => '2020-03-10'], ['from' => '2020-02-01'], ['range' => '<b>x</b>']] as $wrong) {
+            $I->amOnRoute('/community-insights/admin', $wrong);
+            $I->seeResponseCodeIs(200);
+            $I->see('The dates are not valid');
+        }
+        $I->amOnRoute('/community-insights/space/index', ['cguid' => Space::findOne(2)->guid, 'from' => '2020-02-01', 'to' => '2020-02-10']);
+        $I->see('Feb 1, 2020 – Feb 10, 2020', '#community-insights-period');
+    }
+
     /** Gives a permission to the group of User2 (Moderators). */
     private function allow(string $permission): void
     {

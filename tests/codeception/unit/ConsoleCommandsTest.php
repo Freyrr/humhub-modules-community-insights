@@ -43,6 +43,24 @@ class ConsoleCommandsTest extends InsightsTestCase
         $this->assertMatchesRegularExpression('/days\s+\d+/', $console->out);
     }
 
+    public function testExportOfTwoDatesAndOfAWrongRange(): void
+    {
+        $target = Yii::getAlias('@runtime/community-insights-test.csv');
+        $console = $this->console();
+        $console->tab = 'users';
+        $console->format = 'csv';
+        $console->output = $target;
+        $console->range = '2026-01-01_2026-01-10';
+        $this->assertSame(ExitCode::OK, $console->actionExport());
+        // The header and ten days.
+        $this->assertCount(11, file($target));
+        unlink($target);
+
+        $console->range = '2026-02-31_2026-03-10';
+        $this->assertSame(ExitCode::USAGE, $console->actionExport());
+        $this->assertFileDoesNotExist($target);
+    }
+
     public function testExportWritesTheFile(): void
     {
         $target = Yii::getAlias('@runtime/community-insights-test.csv');

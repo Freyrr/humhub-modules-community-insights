@@ -188,4 +188,53 @@ class ReportTest extends InsightsTestCase
 
         $this->assertSame('+3 in the period', $kpi['hint']);
     }
+
+    public function testEveryTabAndExportOfACustomPeriod(): void
+    {
+        foreach (['2020-01-01_2020-01-01', '2025-01-01_2025-12-31', '2010-01-01_2099-01-01'] as $range) {
+            $report = new Report($range, $this->module());
+            foreach (Report::TABS as $tab) {
+                $data = $report->tab($tab);
+                $this->assertNotSame([], $data['periodNotes'], $range);
+                foreach ($data['charts'] as $chart) {
+                    foreach ($chart['series'] as $series) {
+                        $this->assertCount(count($chart['labels']), $series['values'], $range . ' ' . $chart['id']);
+                    }
+                }
+            }
+            $file = (new \humhub\modules\communityInsights\services\Exporter($this->module()))->export('all', $range, 'xlsx');
+            $this->assertStringContainsString($report->series->range, $file['name']);
+            unlink($file['path']);
+        }
+    }
+
+    public function testRecordedFiguresHaveTheirCharts(): void
+    {
+        $day = self::day(-1);
+        $this->module()->settings->set('devicesSince', $day);
+        $this->value($day, Metrics::ONLINE_GUESTS_MAX, 7);
+        $this->value($day, Metrics::COMMENTS_TOTAL, 50);
+        $this->value($day, Metrics::LIKES_TOTAL, 60);
+        // More browsers than series: the smallest and the unknown go together.
+        foreach (['chrome' => 9, 'edge' => 8, 'firefox' => 7, 'safari' => 6, 'samsung' => 5, 'opera' => 4, 'app' => 3, 'other' => 20] as $browser => $n) {
+            $this->value($day, Metrics::DEVICES_BROWSER, $n, $browser);
+        }
+        $this->value($day, Metrics::DEVICES_OS, 5, 'windows');
+        $this->value($day, Metrics::USERS_LANGUAGE, 3, 'it');
+        $this->value($day, Metrics::USERS_TIMEZONE, 3, 'Europe/Rome');
+
+        $report = new Report('30d', $this->module());
+        $charts = [];
+        foreach ([Report::TAB_ONLINE, Report::TAB_CONTENT, Report::TAB_USERS] as $tab) {
+            $charts += array_column($report->tab($tab)['charts'], null, 'id');
+        }
+        $value = static fn(string $id) => array_map(static fn(array $one) => $one['values'][28], array_column($charts[$id]['series'], null, 'key'));
+        $this->assertSame([Metrics::ONLINE_GUESTS_MAX => 7], $value('online-guests'));
+        $this->assertSame([Metrics::COMMENTS_TOTAL => 50, Metrics::LIKES_TOTAL => 60], $value('interactions-total'));
+        $this->assertSame(['chrome' => 9, 'edge' => 8, 'firefox' => 7, 'safari' => 6, 'samsung' => 5, 'opera' => 4, 'other' => 23], $value('devices-browser'));
+        $this->assertSame(['windows' => 5], $value('devices-os'));
+        $this->assertSame(['it' => 3], $value('users-language'));
+        $this->assertSame(['Europe/Rome' => 3], $value('users-timezone'));
+    }
+
 }

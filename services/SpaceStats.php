@@ -54,7 +54,7 @@ class SpaceStats
     public function ranking(bool $allSpaces = false): array
     {
         // Per period and day.
-        $spaces = $this->cached(['community-insights.space-activity', $this->series->range, $this->series->from, $this->series->lastComplete],
+        $spaces = ReadCache::get(['community-insights.space-activity', $this->series->range, $this->series->from, $this->series->lastComplete],
             fn(): array => $this->readActivityBySpace());
 
         return $this->listed($spaces, $allSpaces, $this->series->range);
@@ -73,7 +73,7 @@ class SpaceStats
      */
     public function toFollow(bool $allSpaces = false): array
     {
-        $spaces = $this->cached(['community-insights.spaces-to-follow', $this->series->to], fn(): array => $this->readToFollow());
+        $spaces = ReadCache::get(['community-insights.spaces-to-follow', $this->series->today], fn(): array => $this->readToFollow());
 
         return $this->listed($spaces, $allSpaces, Series::RANGE_90D);
     }
@@ -122,46 +122,11 @@ class SpaceStats
     }
 
     /**
-     * Every space of a list, whoever asks: filter it before showing it (see
-     * listed()). The lists take several grouped queries over content,
-     * comments and likes (whose creation date has no index in HumHub): they
-     * are kept for a few minutes, so that opening the tab again costs nothing.
-     *
-     * @param array<int, string> $key
-     * @param callable(): array $read
-     */
-    private function cached(array $key, callable $read): array
-    {
-        $seconds = $this->cacheSeconds();
-        if ($seconds <= 0) {
-            return $read();
-        }
-        try {
-            $cached = Yii::$app->cache->get($key);
-            if (is_array($cached)) {
-                return $cached;
-            }
-        } catch (\Throwable $e) {
-            Yii::error($e, 'community-insights');
-        }
-        $spaces = $read();
-        try {
-            Yii::$app->cache->set($key, $spaces, $seconds);
-        } catch (\Throwable $e) {
-            Yii::error($e, 'community-insights');
-        }
-
-        return $spaces;
-    }
-
-    /**
      * Seconds the lists of spaces are kept (Module::$spaceRankingCacheSeconds).
      */
     public function cacheSeconds(): int
     {
-        $module = Yii::$app->getModule('community-insights');
-
-        return $module instanceof \humhub\modules\communityInsights\Module ? max(0, $module->spaceRankingCacheSeconds) : 0;
+        return ReadCache::seconds();
     }
 
     /**
@@ -209,7 +174,7 @@ class SpaceStats
      */
     private function readToFollow(): array
     {
-        $today = $this->series->to;
+        $today = $this->series->today;
         $recentFrom = date('Y-m-d', strtotime($today . ' -' . self::FOLLOW_DAYS . ' days'));
         $beforeFrom = date('Y-m-d', strtotime($recentFrom . ' -' . self::FOLLOW_DAYS . ' days'));
 
@@ -280,7 +245,7 @@ class SpaceStats
     {
         $id = (int)$space->id;
         $count = count($this->series->buckets());
-        $period = Series::rangeLabels()[$this->series->range];
+        $period = $this->series->label();
         $content = $this->perPeriod('content', $id);
         $comments = $this->perPeriod('comment', $id);
         $likes = $this->perPeriod('like', $id);
@@ -295,11 +260,11 @@ class SpaceStats
             'rebuilt' => array_fill(0, $count, false),
             'partial' => $partial,
         ];
-        $chart = function (string $id, string $title, string $type, array $series) use ($count): array {
+        $chart = function (string $id, string $title, string $type, array $series): array {
             $partial = array_filter($series, static fn(array $one) => $one['partial']) !== [];
 
             return [
-                'incomplete' => $partial && $this->series->step !== Series::STEP_DAY ? $count - 1 : -1,
+                'incomplete' => $partial ? $this->series->incomplete() : -1,
                 'note' => null,
                 'id' => $id,
                 'title' => $title,
@@ -329,6 +294,7 @@ class SpaceStats
         $membersChart['note'] = Yii::t('CommunityInsightsModule.base', 'Not the history of the members: the members of today, counted from the day each one joined. Who left is not counted, so the line never goes down; the space may have had more members in the past.');
 
         return [
+            'periodNotes' => $this->series->notes(),
             'kpis' => [
                 $kpi(Yii::t('CommunityInsightsModule.base', 'Members'), $this->members($id, true)[$id] ?? 0),
                 $kpi(Yii::t('CommunityInsightsModule.base', 'New members'), $this->members($id, false)[$id] ?? 0, $period),

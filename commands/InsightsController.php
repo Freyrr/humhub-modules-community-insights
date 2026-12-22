@@ -24,6 +24,7 @@ use yii\console\ExitCode;
  *   php yii community-insights/snapshot
  *   php yii community-insights/backfill [--replace=1]
  *   php yii community-insights/export --tab=all --range=1y --format=xlsx --output=/path/file.xlsx
+ *   php yii community-insights/export --range=2026-01-01_2026-03-31
  */
 class InsightsController extends Controller
 {
@@ -106,6 +107,10 @@ class InsightsController extends Controller
     /** Exports the figures to CSV or Excel. */
     public function actionExport(): int
     {
+        if (!Series::isValid($this->range)) {
+            $this->stderr('Unknown range: use ' . implode(', ', Series::RANGES) . ' or two dates like 2026-01-01_2026-03-31.' . PHP_EOL);
+            return ExitCode::USAGE;
+        }
         // No user is signed in: who runs the console sees every space.
         $file = (new Exporter($this->getModule()))->export($this->tab, $this->range, $this->format, null, true);
         $target = $this->output !== '' ? $this->output : $file['name'];

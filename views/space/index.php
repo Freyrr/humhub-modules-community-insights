@@ -7,13 +7,13 @@
 use humhub\components\View;
 use humhub\helpers\Html;
 use humhub\modules\communityInsights\assets\InsightsAsset;
-use humhub\modules\communityInsights\services\Series;
 use humhub\modules\space\models\Space;
 
 /* @var $this View */
 /* @var $space Space */
 /* @var $range string */
 /* @var $data array|null */
+/* @var $validDates bool */
 
 InsightsAsset::register($this);
 ?>
@@ -25,14 +25,12 @@ InsightsAsset::register($this);
         <p class="text-body-secondary">
             <?= Yii::t('CommunityInsightsModule.base', 'Members, content, comments and likes of this space, read from what exists now: deleted content and the members who left are not counted. Only aggregated figures: nobody is listed by name.') ?>
         </p>
-        <div class="btn-group btn-group-sm ci-periods mb-3" role="group" aria-label="<?= Yii::t('CommunityInsightsModule.base', 'Period') ?>">
-            <?php foreach (Series::rangeLabels() as $one => $label): ?>
-                <?= Html::a(Html::encode($label), $space->createUrl('/community-insights/space/index', ['range' => $one]), [
-                    'class' => 'btn ' . ($one === $range ? 'btn-primary' : 'btn-light'),
-                    'aria-current' => $one === $range ? 'page' : null,
-                ]) ?>
-            <?php endforeach; ?>
+        <div class="ci-toolbar d-flex flex-wrap align-items-center gap-2 mb-3">
+            <?= $this->render('@community-insights/views/admin/_period', ['range' => $range, 'url' => static fn(array $params) => $space->createUrl('/community-insights/space/index', $params)]) ?>
         </div>
+        <?php if (!$validDates): ?>
+            <div class="alert alert-info"><?= Yii::t('CommunityInsightsModule.base', 'The dates are not valid: the last 30 days are shown.') ?></div>
+        <?php endif; ?>
         <?php if ($data === null): ?>
             <div class="alert alert-warning"><?= Yii::t('CommunityInsightsModule.base', 'The figures cannot be read. The error was logged.') ?></div>
         <?php else: ?>

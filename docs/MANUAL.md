@@ -26,9 +26,9 @@ the space itself (see *Statistics of a space*).
 |---|---|
 | Overview | Users, active users, new content, users online: the main figures at a glance, and the signals (below). |
 | Engagement | Who writes, not only who reads: authors per day/week/month, how concentrated the contributions are, spaces alive, members back after an absence, the cohorts by month of registration, and when the community writes. |
-| Users | Total and new users, status, accounts that never signed in, daily/weekly/monthly active users and their ratio, users by language and by time zone. |
-| Online | Last 24 hours (users online, active, guests), daily peak and average, average by weekday and hour, devices, browsers and systems (below). |
-| Content | Content by type, new content by type, comments and likes. |
+| Users | Total and new users, status, accounts that never signed in, daily/weekly/monthly active users and their ratio, users by language and by time zone, now and over time. |
+| Online | Last 24 hours (users online, active, guests), daily peak and average, peak of the guests, average by weekday and hour, devices, browsers and systems (below). |
+| Content | Content by type, new content by type, comments and likes (new and in total), how much content gets an answer and how fast (below). |
 | Interactions | Private messages, reported content and friendships, when their modules are there (below). |
 | Files | Number of files and storage used by type, uploads. |
 | Spaces | Total and new spaces, status and visibility, and the activity of each space in the period (members, new members, content, comments, likes, authors), for the spaces the viewer can see; the spaces to follow (see *Spaces to follow*); the name of a space opens its statistics. |
@@ -164,8 +164,29 @@ of their profile, read when the page opens. *Language of the platform* and
 defaults of *Administration → Settings*). A language HumHub no longer
 offers is shown with its code and *(not available)*, a time zone PHP does
 not know with *(unknown)*. The export has the same tables, as of the
-moment of the export. The daily run also records both every day; that
-history is kept but not shown yet.
+moment of the export. The daily run also records both every day: the two
+charts show them over time, from the first day recorded (they cannot be
+rebuilt).
+
+### Answers to the content
+
+Who writes and gets no answer tends to stop. The Content tab shows:
+
+- **Content with an answer**: the share of the content published in the
+  period that got a comment, or a like, of a user who is not its author
+  within 7 days.
+- **Time to the first answer**: the median, so half of the answers came
+  earlier. An average would be moved by a few late ones.
+- **Answers to the content**: the content of each day, week or month with
+  comments, with likes only, and without any answer.
+
+Content is counted once its 7 days have passed, otherwise the most recent
+would always look ignored: the last 8 days are empty. A week or a
+month appears when all its content can be counted, so with those periods
+the columns can add up to less than the content behind the share. A like
+on a comment is not an answer to the content. The figures are read when the
+tab opens from what exists then: deleted content, comments and likes are not
+counted. They exist also for the days before the module was installed.
 
 ### Periods
 
@@ -175,6 +196,21 @@ history is kept but not shown yet.
 | Last 90 days | day |
 | Last 12 months | week (from Monday, whole weeks: it starts on the Monday of the week 364 days ago) |
 | Since the start | month |
+| Custom period | day up to 92 days, week up to two years, month beyond |
+
+**Custom period** takes the first and the last day, both included: an
+event, a campaign, a quarter. The other tabs and the export keep it. Dates
+the other way round are put in order, an end after today becomes today,
+dates that do not exist show the last 30 days with a note. With weeks and
+months the first and the last point can be shorter, because the period
+starts and ends on the days chosen.
+
+In a period of the past the totals are the ones of its last day, and the
+change under them compares it with as many days before. What is read now
+does not depend on the period: users online, last 24 hours, weekly pattern,
+devices, browsers and systems of the last 30 days, languages and time zones
+of the tables, retention of the cohorts, members of the spaces, spaces to
+follow.
 
 Totals use the last value of each week or month; flows (new users, new
 content, uploads) the sum; peaks the highest value; averages the average.
@@ -205,8 +241,8 @@ the peak "at 14:00" of the platform, not of their own clock.
   of the point. A user is counted once per line, so the weekly line is
   always above the daily one; the closer they are, the more the same
   people come back every day. *Stickiness* (Users tab) is daily / monthly
-  on the last complete day with both, in the last 30 days, whatever the
-  period selected: how many of the monthly active users come back every
+  on the last complete day with both (in a period of the past, within its
+  last 30 days): how many of the monthly active users come back every
   day.
 - **Guests** are sessions without a signed-in user: visitors, but also
   search engines and other bots, which can be most of them on a platform
@@ -352,8 +388,8 @@ Set in the configuration of HumHub (`protected/config/common.php`):
   (31 at least for the monthly active users of yesterday).
 - `deviceDayRetentionDays`: days the devices of each user are kept. The
   tables of the last 30 days need 30; the daily counts are kept anyway.
-- `spaceRankingCacheSeconds`: seconds the activity by space and the spaces
-  to follow of the Spaces tab are kept in the cache of HumHub (they read
+- `spaceRankingCacheSeconds`: seconds the activity by space, the spaces
+  to follow (Spaces tab) and the answers to the content (Content tab) are kept in the cache of HumHub (they read
   comments and likes, whose dates have no index in HumHub: on large
   platforms it takes time).
   0 reads it at every page.
@@ -394,8 +430,9 @@ php yii community-insights/export --tab=all --range=1y --format=xlsx --output=/p
 - `snapshot`: runs what the daily cron job runs.
 - `backfill`: rebuilds the history; `--replace=1` deletes the rebuilt
   values first.
-- `export`: `--tab` is a tab or `all`; `--range` is `30d`, `90d`, `1y` or
-  `all`; `--format` is `csv` or `xlsx`. Useful for scheduled reports. Every space is listed,
+- `export`: `--tab` is a tab or `all`; `--range` is `30d`, `90d`, `1y`,
+  `all` or two dates (`2026-01-01_2026-03-31`), anything else is an error;
+  `--format` is `csv` or `xlsx`. Useful for scheduled reports. Every space is listed,
   the private ones too: mind who receives the file.
 
 ## Definition of the figures
@@ -446,7 +483,7 @@ figure of who is using the platform now.
 | `online.max` | Peak | Highest number of users online among the samples of the day. |
 | `online.avg` | Average | Average number of users online over the samples of the day. |
 | `online.active_max` | Peak | Highest number of active users. |
-| `online.guests_max` | Peak | Highest number of guests. Recorded, not shown yet. |
+| `online.guests_max` | Peak | Highest number of guests, bots included. |
 | `active.day` | Average | Users with at least one request on the day (DAU). Over a week or a month: the average per day. |
 | `active.week` | Total | Users with a request in the 7 days ending on the day (WAU). |
 | `active.month` | Total | Users with a request in the 30 days ending on the day (MAU). |
@@ -484,8 +521,9 @@ charts show the most frequent types and sum the others as *Other*.
 |---|---|---|
 | `content.total` | Total | Published content (drafts, scheduled, deleted and hidden content are left out), user profiles included. |
 | `content.new` | New | Published content created on the day. |
-| `comments.total`, `comments.new` | Total, New | Comments. The tabs show the new ones; the total is recorded, not shown yet. |
-| `likes.total`, `likes.new` | Total, New | Likes. The same. |
+| `comments.total`, `comments.new` | Total, New | Comments. |
+| `likes.total`, `likes.new` | Total, New | Likes. |
+| Answers (read when the tab opens) | — | Published content by its first answer within 7 days: a comment, or a like on the content, of a user who is not the author. Counted from the 8th day after its creation. |
 
 ### Engagement
 
@@ -539,8 +577,8 @@ day the recording was switched on in the settings (off by default).
 | `devices.browser` | Average | Users per day by browser: `chrome`, `edge`, `firefox`, `safari`, `samsung`, `opera`, `app` (the built-in browser of the HumHub app: always the users of `devices.access` `app`), `other`. |
 | `devices.os` | Average | Users per day by system: `windows`, `macos`, `ios` (iOS and iPadOS), `android`, `linux`, `chromeos`, `other`. |
 
-`devices.browser` and `devices.os` are recorded every day but not shown over
-time yet. The tables of the Online tab count the users of the last 30 days once per
+The charts of the browsers and of the systems show the most used and sum the
+others, with the unknown ones, as *Other*. The tables of the Online tab count the users of the last 30 days once per
 category, from the rows per user kept for 35 days; the table *Device and
 access* counts them once per device and access. Between the figures: a
 device has at least the users of its busiest access and at most the sum of
@@ -574,8 +612,9 @@ or likes in the space in the period, each counted once. Deleted content
 and the members who left are not counted. The members over time are the
 current members counted from the day each one joined (*Current members, by
 the day they joined*): a line that never goes down, not the history of the
-membership. The activity by space and the spaces to follow of the Spaces tab
-are kept in the cache for 5 minutes (`spaceRankingCacheSeconds`).
+membership. The activity by space and the spaces to follow of the Spaces tab,
+and the answers of the Content tab, are kept in the cache for 5 minutes
+(`spaceRankingCacheSeconds`).
 
 ### Files
 

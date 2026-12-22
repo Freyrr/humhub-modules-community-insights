@@ -20,7 +20,8 @@ members use a phone or a computer?
   daily peak and average, and the average by weekday and hour.
 - **Devices and browsers**: the signed-in users per day by device
   (computer, smartphone, tablet) and by access (browser or HumHub app),
-  the two together, and the browsers and systems of the last 30 days.
+  the two together, and the browsers and systems, over time and in the last
+  30 days.
   Off until it is switched on in the settings; recorded once a day per user
   as categories only (no user agent, no IP address), kept per user for 35
   days.
@@ -53,8 +54,10 @@ members use a phone or a computer?
 - **History from the first day**: on installation the days before are
   rebuilt from the creation dates kept by HumHub; rebuilt values are shown
   as such.
+- **Answers to the content**: how much content gets a comment or a like of
+  another user within 7 days, and how long the first one takes.
 - **Periods**: last 30 and 90 days per day, last 12 months per week, since
-  the start per month.
+  the start per month, or the dates you choose.
 - **Export** of every tab to CSV or Excel, or of all tabs to one Excel
   workbook; console command for scheduled exports.
 - **Charts without third-party libraries**, with tooltips, keyboard

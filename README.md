@@ -43,7 +43,10 @@ day of the platform.
   type.
 - **History from the first day**, rebuilt on installation; rebuilt values
   are marked as such.
-- **Periods** of 30 and 90 days, 12 months, since the start.
+- **Answers to the content**: how much of it gets a comment or a like of
+  another user, and how fast.
+- **Periods** of 30 and 90 days, 12 months, since the start, or the dates
+  you choose.
 - **Export** of a tab to CSV or Excel, or of every tab to one Excel
   workbook with a guide; console commands for scheduled reports.
 - **Privacy**: only aggregated figures are shown and exported, nobody is

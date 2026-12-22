@@ -52,9 +52,10 @@ class SpaceController extends ContentContainerController
         return true;
     }
 
-    public function actionIndex($range = Series::RANGE_30D)
+    public function actionIndex($range = Series::RANGE_30D, $from = '', $to = '')
     {
-        $series = new Series((string)$range);
+        $range = Series::requested((string)$range, (string)$from, (string)$to);
+        $series = new Series($range);
         try {
             $data = (new SpaceStats($series))->report($this->contentContainer);
         } catch (\Throwable $e) {
@@ -66,6 +67,7 @@ class SpaceController extends ContentContainerController
             'space' => $this->contentContainer,
             'range' => $series->range,
             'data' => $data,
+            'validDates' => Series::isValid($range),
         ]);
     }
 }

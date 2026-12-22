@@ -70,25 +70,29 @@ class AdminController extends Controller
         return true;
     }
 
-    public function actionIndex($tab = Report::TAB_OVERVIEW, $range = Series::RANGE_30D)
+    public function actionIndex($tab = Report::TAB_OVERVIEW, $range = Series::RANGE_30D, $from = '', $to = '')
     {
         if ($tab === self::TAB_SETTINGS) {
             return $this->redirect(['settings']);
         }
         $tab = in_array($tab, Report::TABS, true) ? $tab : Report::TAB_OVERVIEW;
         $warnings = (new Health($this->module))->warnings();
+        $range = Series::requested((string)$range, (string)$from, (string)$to);
+        if (!Series::isValid($range)) {
+            $range = Series::RANGE_30D;
+            $warnings[] = ['level' => 'info', 'text' => Yii::t('CommunityInsightsModule.base', 'The dates are not valid: the last 30 days are shown.')];
+        }
 
         // The tables of the module may be missing or damaged (a migration
         // failed, a backup partly restored): the page still opens, with a
         // warning instead of the figures.
         try {
-            $report = new Report((string)$range, $this->module);
+            $report = new Report($range, $this->module);
             $data = $report->tab($tab);
             $range = $report->series->range;
         } catch (\Throwable $e) {
             Yii::error($e, 'community-insights');
             $data = null;
-            $range = in_array($range, Series::RANGES, true) ? $range : Series::RANGE_30D;
             $warnings[] = ['level' => 'warning', 'text' => Yii::t('CommunityInsightsModule.base',
                 'The figures cannot be read: the tables of the module are missing or damaged. The error was logged; disabling and enabling the module starts the recording over, but loses the history.')];
         }

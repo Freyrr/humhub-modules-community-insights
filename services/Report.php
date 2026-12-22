@@ -85,6 +85,7 @@ class Report
         };
         // Where the measured values start: everything before is either
         // rebuilt (marked) or absent, depending on the figure.
+        $data['periodNotes'] = $this->series->notes();
         $data['recordingSince'] = $this->series->firstMeasuredDay();
 
         return $data;
@@ -139,7 +140,7 @@ class Report
         return [
             'kpis' => [
                 $this->kpi(Metrics::label(Metrics::USERS_TOTAL), $s->latest(Metrics::USERS_TOTAL), $this->change(Metrics::USERS_TOTAL)),
-                $this->kpi(Metrics::label(Metrics::USERS_NEW), $s->total(Metrics::USERS_NEW), Series::rangeLabels()[$s->range]),
+                $this->kpi(Metrics::label(Metrics::USERS_NEW), $s->total(Metrics::USERS_NEW), $s->label()),
                 $this->kpi(Metrics::dimensionLabel(Metrics::USERS_STATUS, 'need_approval'), $s->latest(Metrics::USERS_STATUS, ['need_approval'])),
                 $this->kpi(Metrics::label(Metrics::USERS_NEVER_LOGGED_IN), $s->latest(Metrics::USERS_NEVER_LOGGED_IN),
                     Yii::t('CommunityInsightsModule.base', 'Only enabled accounts are counted')),
@@ -150,6 +151,8 @@ class Report
                 $this->chart('users-total', Metrics::label(Metrics::USERS_TOTAL), 'line', [$this->one(Metrics::USERS_TOTAL)]),
                 $this->chart('users-new', Metrics::label(Metrics::USERS_NEW), 'column', [$this->one(Metrics::USERS_NEW)]),
                 $this->activeUsersChart(),
+                $this->profileChart('users-language', Metrics::USERS_LANGUAGE),
+                $this->profileChart('users-timezone', Metrics::USERS_TIMEZONE),
             ],
             'tables' => [
                 $this->table('users-status', Metrics::label(Metrics::USERS_STATUS),
@@ -203,7 +206,7 @@ class Report
                 $this->kpi(Metrics::label(Metrics::SPACES_ACTIVE), $s->latest(Metrics::SPACES_ACTIVE),
                     Yii::t('CommunityInsightsModule.base', 'Spaces with content in the last 30 days')),
                 $this->kpi(Metrics::label(Metrics::USERS_REACTIVATED), $s->total(Metrics::USERS_REACTIVATED),
-                    Series::rangeLabels()[$s->range]),
+                    $s->label()),
             ],
             'charts' => [
                 $this->chart('authors', Yii::t('CommunityInsightsModule.base', 'Authors'), 'line', [
@@ -249,7 +252,7 @@ class Report
      * the 30 days up to the end of that month. The cells before the start
      * of the recording stay empty: the activity of a day is not rebuildable.
      *
-     * Only what the table shows is read: the 12 most recent cohorts (from the
+     * Up to now, whatever the period. Only what the table shows is read: the 12 most recent cohorts (from the
      * users, as the daily run does) and the last week of each of their
      * months, by range on the primary key. A month whose last day has no
      * value (the cron jobs did not run) takes the last value of its last week.
@@ -270,7 +273,7 @@ class Report
             $rows = (new Query())
                 ->select(['day', 'dimension', 'value'])
                 ->from(DailyValue::tableName())
-                ->where(['between', 'day', min($cohorts) . '-01', $this->series->lastComplete])
+                ->where(['between', 'day', min($cohorts) . '-01', $this->series->yesterday])
                 ->andWhere(['metric' => Metrics::COHORT_ACTIVE, 'dimension' => $cohorts])
                 ->andWhere(new Expression('day > LAST_DAY(day) - INTERVAL 7 DAY'))
                 ->orderBy(['day' => SORT_ASC])
@@ -293,7 +296,7 @@ class Report
                 // The share at the end of the m-th month after the registration.
                 $month = date('Y-m', strtotime($cohort . '-01 +' . $m . ' months'));
                 $endOfMonth = date('Y-m-t', strtotime($month . '-01'));
-                $row[] = $endOfMonth > $this->series->lastComplete ? null : ($values[$month] ?? null);
+                $row[] = $endOfMonth > $this->series->yesterday ? null : ($values[$month] ?? null);
             }
             $tableRows[] = $row;
         }
@@ -315,6 +318,9 @@ class Report
         $now = $this->liveCounts();
         $peak = $s->sum(Metrics::ONLINE_MAX)['values'];
         $peak = array_filter($peak, 'is_int');
+        // On its own: the bots can be many more than the users.
+        $guests = $this->chart('online-guests', Metrics::label(Metrics::ONLINE_GUESTS_MAX), 'line', [$this->one(Metrics::ONLINE_GUESTS_MAX)]);
+        $guests['note'] = Yii::t('CommunityInsightsModule.base', 'Visitors not signed in, search engines and bots included.');
 
         return [
             'kpis' => [
@@ -324,13 +330,14 @@ class Report
                     Yii::t('CommunityInsightsModule.base', 'A request in the last {minutes} minutes', ['minutes' => $this->module->getActiveMinutes()])),
                 $this->kpi(Yii::t('CommunityInsightsModule.base', 'Guests now'), $now['guests'],
                     Yii::t('CommunityInsightsModule.base', 'Visitors not signed in, search engines and bots included')),
-                $this->kpi(Yii::t('CommunityInsightsModule.base', 'Peak in the period'), $peak === [] ? null : max($peak), Series::rangeLabels()[$s->range]),
+                $this->kpi(Yii::t('CommunityInsightsModule.base', 'Peak in the period'), $peak === [] ? null : max($peak), $s->label()),
             ],
             'charts' => [
                 $this->lastDay(),
                 $this->chart('online-daily', Yii::t('CommunityInsightsModule.base', 'Users online per day'), 'line', [
                     $this->one(Metrics::ONLINE_MAX), $this->one(Metrics::ONLINE_AVG), $this->one(Metrics::ONLINE_ACTIVE_MAX),
                 ]),
+                $guests,
                 ...$devices['charts'],
             ],
             'tables' => $devices['tables'],
@@ -392,7 +399,13 @@ class Report
             $charts[] = $chart;
         }
 
-        $last = $devices->lastDays($this->series->lastComplete);
+        foreach ([['devices-browser', Metrics::DEVICES_BROWSER], ['devices-os', Metrics::DEVICES_OS]] as [$id, $metric]) {
+            $chart = $this->chart($id, Metrics::label($metric), 'column', $this->grouped($metric, $this->topDimensions($metric)), true);
+            $chart['note'] = $note;
+            $charts[] = $chart;
+        }
+
+        $last = $devices->lastDays($this->series->yesterday);
         $table = function (string $id, string $title, string $kind, array $counts) use ($last): array {
             $rows = [];
             foreach ($counts as $value => $users) {
@@ -436,6 +449,17 @@ class Report
             ],
             'alerts' => $alerts,
         ];
+    }
+
+    /**
+     * Enabled users by a dimension of their profile, over time.
+     */
+    private function profileChart(string $id, string $metric): array
+    {
+        $chart = $this->chart($id, Metrics::label($metric), 'line', $this->grouped($metric, $this->topDimensions($metric)));
+        $chart['note'] = Yii::t('CommunityInsightsModule.base', 'Recorded at each daily run, not rebuilt for the days before.');
+
+        return $chart;
     }
 
     /**
@@ -486,13 +510,16 @@ class Report
             }
         }
         usort($rows, static fn(array $a, array $b) => ($b[1] ?? 0) <=> ($a[1] ?? 0));
+        $answers = $this->answers();
 
         return [
+            'alerts' => $answers['alerts'],
             'kpis' => [
                 $this->kpi(Metrics::label(Metrics::CONTENT_TOTAL), $s->latest(Metrics::CONTENT_TOTAL), $this->change(Metrics::CONTENT_TOTAL)),
-                $this->kpi(Metrics::label(Metrics::CONTENT_NEW), $s->total(Metrics::CONTENT_NEW), Series::rangeLabels()[$s->range]),
-                $this->kpi(Metrics::label(Metrics::COMMENTS_NEW), $s->total(Metrics::COMMENTS_NEW), Series::rangeLabels()[$s->range]),
-                $this->kpi(Metrics::label(Metrics::LIKES_NEW), $s->total(Metrics::LIKES_NEW), Series::rangeLabels()[$s->range]),
+                $this->kpi(Metrics::label(Metrics::CONTENT_NEW), $s->total(Metrics::CONTENT_NEW), $s->label()),
+                $this->kpi(Metrics::label(Metrics::COMMENTS_NEW), $s->total(Metrics::COMMENTS_NEW), $s->label()),
+                $this->kpi(Metrics::label(Metrics::LIKES_NEW), $s->total(Metrics::LIKES_NEW), $s->label()),
+                ...$answers['kpis'],
             ],
             'charts' => [
                 $this->chart('content-total', Yii::t('CommunityInsightsModule.base', 'Content by type'), 'line', $totals),
@@ -500,15 +527,70 @@ class Report
                 $this->chart('interactions', Yii::t('CommunityInsightsModule.base', 'Comments and likes'), 'line', [
                     $this->one(Metrics::COMMENTS_NEW), $this->one(Metrics::LIKES_NEW),
                 ]),
+                $this->chart('interactions-total', Yii::t('CommunityInsightsModule.base', 'Comments and likes in total'), 'line', [
+                    $this->one(Metrics::COMMENTS_TOTAL), $this->one(Metrics::LIKES_TOTAL),
+                ]),
+                ...$answers['charts'],
             ],
             'tables' => [
                 $this->table('content-types', Yii::t('CommunityInsightsModule.base', 'Content by type'), [
                     Yii::t('CommunityInsightsModule.base', 'Type'),
-                    Yii::t('CommunityInsightsModule.base', 'Published now'),
+                    $s->to < $s->today
+                        ? Yii::t('CommunityInsightsModule.base', 'Published at the end of the period')
+                        : Yii::t('CommunityInsightsModule.base', 'Published now'),
                     Yii::t('CommunityInsightsModule.base', 'New in the period'),
                 ], ['text', 'count', 'count'], $rows),
             ],
         ];
+    }
+
+    /**
+     * How much content gets an answer, and how fast (see Answers). An error
+     * here leaves the other figures of the tab alone.
+     *
+     * @return array{kpis: array, charts: array, alerts: array}
+     */
+    private function answers(): array
+    {
+        try {
+            $answers = (new Answers($this->series))->compute();
+        } catch (\Throwable $e) {
+            Yii::error($e, 'community-insights');
+
+            return ['kpis' => [], 'charts' => [], 'alerts' => [['level' => 'warning', 'text' => Yii::t('CommunityInsightsModule.base', 'The answers to the content cannot be read now: the error was logged. The other figures are not affected.')]]];
+        }
+        $labels = [
+            Answers::COMMENT => Yii::t('CommunityInsightsModule.base', 'With comments'),
+            Answers::LIKE => Yii::t('CommunityInsightsModule.base', 'Only likes'),
+            Answers::NONE => Yii::t('CommunityInsightsModule.base', 'No answer'),
+        ];
+        $series = [];
+        foreach ($labels as $kind => $label) {
+            $series[] = $this->fromSeries(['values' => $answers['periods'][$kind], 'rebuilt' => []], $label, $kind);
+        }
+        $chart = $this->chart('answers', Yii::t('CommunityInsightsModule.base', 'Answers to the content'), 'column', $series, true);
+        $chart['note'] = self::answersNote();
+        $chart['empty'] = Yii::t('CommunityInsightsModule.base', 'No content of this period can be counted yet: it needs {days} days to be answered.', ['days' => Answers::DAYS]);
+
+        return [
+            'kpis' => [
+                $this->kpi(Yii::t('CommunityInsightsModule.base', 'Content with an answer'), $answers['total'] > 0 ? (int)round($answers['answered'] / $answers['total'] * 100) : null,
+                    Yii::t('CommunityInsightsModule.base', 'A comment or a like of another user within {days} days', ['days' => Answers::DAYS]), 'percent'),
+                $this->kpi(Yii::t('CommunityInsightsModule.base', 'Time to the first answer'), $answers['minutes'],
+                    Yii::t('CommunityInsightsModule.base', 'The median: half of the answers came earlier'), 'minutes'),
+            ],
+            'charts' => [$chart],
+            'alerts' => [],
+        ];
+    }
+
+    /**
+     * What the answers are, for the chart and the notes of the export.
+     */
+    public static function answersNote(): string
+    {
+        return Yii::t('CommunityInsightsModule.base', 'Published content by the answers of other users in the {days} days after it. The most recent content is left out until those days have passed; a week or a month appears when all its content can be counted. Read from what exists now: deleted content, comments and likes are not counted.',
+            ['days' => Answers::DAYS]);
     }
 
     /**
@@ -519,7 +601,7 @@ class Report
     {
         $s = $this->series;
         $interactions = new Interactions($this->module);
-        $period = Series::rangeLabels()[$s->range];
+        $period = $s->label();
         $kpis = [];
         $charts = [];
         if ($interactions->isActive(Interactions::SOURCE_MESSAGES)) {
@@ -584,8 +666,8 @@ class Report
             'kpis' => [
                 $this->kpi(Metrics::label(Metrics::FILES_COUNT), $s->latest(Metrics::FILES_COUNT), $this->change(Metrics::FILES_COUNT)),
                 $this->kpi(Metrics::label(Metrics::FILES_SIZE), $s->latest(Metrics::FILES_SIZE), $this->change(Metrics::FILES_SIZE), Metrics::UNIT_BYTES),
-                $this->kpi(Metrics::label(Metrics::FILES_NEW), $s->total(Metrics::FILES_NEW), Series::rangeLabels()[$s->range]),
-                $this->kpi(Metrics::label(Metrics::FILES_NEW_SIZE), $s->total(Metrics::FILES_NEW_SIZE), Series::rangeLabels()[$s->range], Metrics::UNIT_BYTES),
+                $this->kpi(Metrics::label(Metrics::FILES_NEW), $s->total(Metrics::FILES_NEW), $s->label()),
+                $this->kpi(Metrics::label(Metrics::FILES_NEW_SIZE), $s->total(Metrics::FILES_NEW_SIZE), $s->label(), Metrics::UNIT_BYTES),
             ],
             'charts' => [
                 $this->chart('files-size', Metrics::label(Metrics::FILES_SIZE), 'line', [$this->one(Metrics::FILES_SIZE)], false, Metrics::UNIT_BYTES),
@@ -622,7 +704,7 @@ class Report
         return [
             'kpis' => [
                 $this->kpi(Metrics::label(Metrics::SPACES_TOTAL), $s->latest(Metrics::SPACES_TOTAL), $this->change(Metrics::SPACES_TOTAL)),
-                $this->kpi(Metrics::label(Metrics::SPACES_NEW), $s->total(Metrics::SPACES_NEW), Series::rangeLabels()[$s->range]),
+                $this->kpi(Metrics::label(Metrics::SPACES_NEW), $s->total(Metrics::SPACES_NEW), $s->label()),
                 $this->kpi(Metrics::dimensionLabel(Metrics::SPACES_STATUS, 'archived'), $s->latest(Metrics::SPACES_STATUS, ['archived'])),
             ],
             'charts' => [
@@ -848,6 +930,8 @@ class Report
             $values = array_filter($one['values'], 'is_int');
             $last[$dimension] = $values === [] ? 0 : end($values);
         }
+        // It goes with the rest, in the "Other" of grouped().
+        unset($last['other']);
         arsort($last);
 
         return array_slice(array_keys($last), 0, $this->module->maxChartSeries);
@@ -923,12 +1007,11 @@ class Report
     private function chart(string $id, string $title, string $type, array $series, bool $stacked = false, string $unit = Metrics::UNIT_COUNT): array
     {
         $partial = array_filter($series, static fn(array $one) => $one['partial']) !== [];
-        $count = count($this->series->buckets());
 
         return [
             // A week or a month not ended: its sums, peaks and averages
             // still grow (today is counted from the next daily run).
-            'incomplete' => $partial && $this->series->step !== Series::STEP_DAY ? $count - 1 : -1,
+            'incomplete' => $partial ? $this->series->incomplete() : -1,
             'note' => null,
             'id' => $id,
             'title' => $title,
@@ -977,8 +1060,7 @@ class Report
         if ($this->series->range === Series::RANGE_ALL || !$start) {
             return $inPeriod;
         }
-        $days = (int)(new \DateTimeImmutable($this->series->from))->diff(new \DateTimeImmutable($this->series->to))->days + 1;
-        $previousStart = $this->series->totalAt($metric, date('Y-m-d', strtotime($dayBefore . ' -' . $days . ' days')));
+        $previousStart = $this->series->totalAt($metric, date('Y-m-d', strtotime($dayBefore . ' -' . $this->series->days() . ' days')));
         if ($previousStart === null) {
             return $inPeriod;
         }

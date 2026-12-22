@@ -161,4 +161,65 @@ class SeriesTest extends InsightsTestCase
         $this->value('2026-10-21', Metrics::CONTENT_TOTAL, 11, 'a');
         $this->assertSame(11, $series->totalAt(Metrics::CONTENT_TOTAL, '2026-10-25'));
     }
+
+    public function testTheDatesOfACustomPeriod(): void
+    {
+        $now = strtotime('2026-02-20 12:00:00');
+        $this->assertSame(['2026-01-05', '2026-01-20'], Series::dates('2026-01-05_2026-01-20', $now));
+        // The other way round, beyond today, before HumHub.
+        $this->assertSame(['2026-01-05', '2026-01-20'], Series::dates('2026-01-20_2026-01-05', $now));
+        $this->assertSame(['2026-02-01', '2026-02-20'], Series::dates('2026-02-01_2027-01-01', $now));
+        $this->assertSame([Series::FIRST_DATE, '2026-02-20'], Series::dates('0001-01-01_9999-12-31', $now));
+        foreach (['30d', '', '_', '2026-02-30_2026-03-01', '2026-01-05', '2026-01-05_', '2026-03-01_2026-04-01', '2001-01-01_2002-01-01',
+            "2026-01-05_2026-01-20\n", '2026-1-5_2026-1-20', "2026-01-05_2026-01-20' OR 1=1"] as $wrong) {
+            $this->assertNull(Series::dates($wrong, $now), $wrong);
+            $this->assertSame('30d', (new Series($wrong, $now))->range);
+        }
+        $this->assertSame('90d', Series::requested('90d', '', ''));
+        $this->assertSame('2026-01-05_2026-01-20', Series::requested('90d', '2026-01-05', '2026-01-20'));
+        $this->assertFalse(Series::isValid(Series::requested('90d', '2026-01-05', '')));
+    }
+
+    public function testTheStepAndTheDaysOfACustomPeriod(): void
+    {
+        $now = strtotime('2026-02-20 12:00:00');
+        // Days, in the past: complete until its last day.
+        $series = new Series('2026-01-05_2026-01-20', $now);
+        $this->assertSame([Series::STEP_DAY, 16, '2026-01-20', -1], [$series->step, count($series->buckets()), $series->lastComplete, $series->incomplete()]);
+        $this->assertSame(16, $series->days());
+        // Until today: today is not complete.
+        $this->assertSame('2026-02-19', (new Series('2026-02-20_2026-02-20', $now))->lastComplete);
+        $this->assertCount(1, (new Series('2026-02-20_2026-02-20', $now))->buckets());
+
+        // Weeks, cut on the days chosen: a Wednesday and a Thursday.
+        $series = new Series('2025-10-01_2026-01-15', $now);
+        $buckets = $series->buckets();
+        $this->assertSame(Series::STEP_WEEK, $series->step);
+        $this->assertSame([['start' => '2025-10-01', 'end' => '2025-10-05'], ['start' => '2025-10-06', 'end' => '2025-10-12']], array_slice($buckets, 0, 2));
+        $this->assertSame(['start' => '2026-01-12', 'end' => '2026-01-15'], end($buckets));
+        $this->assertSame(-1, $series->incomplete());
+        $this->assertCount(2, $series->notes());
+        // Until today the last week is still growing.
+        $series = new Series('2025-10-01_2026-02-20', $now);
+        $this->assertSame(count($series->buckets()) - 1, $series->incomplete());
+
+        // Months.
+        $buckets = (new Series('2020-03-10_2025-06-20', $now))->buckets();
+        $this->assertSame([['start' => '2020-03-10', 'end' => '2020-03-31'], ['start' => '2025-06-01', 'end' => '2025-06-20']], [$buckets[0], end($buckets)]);
+        $this->assertSame([], (new Series('1y', $now))->notes());
+    }
+
+    public function testACustomPeriodReadsOnlyItsDays(): void
+    {
+        $now = strtotime('2026-02-20 12:00:00');
+        foreach (['2026-01-04' => 1, '2026-01-05' => 2, '2026-01-20' => 4, '2026-01-21' => 8] as $day => $n) {
+            $this->value($day, Metrics::USERS_NEW, $n);
+            $this->value($day, Metrics::USERS_TOTAL, $n * 100);
+        }
+        $series = new Series('2026-01-05_2026-01-20', $now);
+        $this->assertSame(6, $series->total(Metrics::USERS_NEW));
+        $this->assertSame(400, $series->latest(Metrics::USERS_TOTAL));
+        $this->assertSame(100, $series->totalAt(Metrics::USERS_TOTAL, '2026-01-04'));
+    }
+
 }

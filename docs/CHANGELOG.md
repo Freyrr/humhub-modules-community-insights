@@ -4,6 +4,10 @@ Changelog
 1.0.4 (December 22, 2026)
 -------------------------
 - **Spaces to follow** (Spaces tab and Excel export): the active spaces where nothing was published for 30 days or ever, or whose activity is half of the 30 days before or less, the ones that lost most first. Only the spaces the viewer can see.
+- **Custom period**: any two dates, in every tab, in the statistics of a space, in the exports and in the console (`--range=2026-01-01_2026-03-31`). One point per day, week or month according to its length.
+- **Answers to the content** (Content tab and export): the share of the content that gets a comment or a like of another user within 7 days, the median time to the first answer, and the content with comments, with likes only and without answer over time, also for the past.
+- **New charts of figures already recorded**: comments and likes in total (Content), peak of the guests, browsers and systems per day (Online), users by language and by time zone (Users).
+- Console: `export` with an unknown `--range` is an error, instead of the last 30 days without a word.
 - Fixed: *Stickiness* (Users tab) was always empty with the periods of 30 and 90 days, and at the start of a week or a month with the others. It is now the one of the last complete day, the same in every period.
 - Fixed: the change under the totals ("+12 in the period") left out the first day of the period, or its first week or month with the longer periods. It now starts from the end of the day before.
 - Fixed: with the last 12 months the first week could be cut short and look like a drop. The period now starts on a Monday.
@@ -11,7 +15,7 @@ Changelog
 - Fixed: who joins or leaves a conversation of the module Mail was counted as a private message and as a sender. The days already recorded by the daily run keep their values; the rebuilt ones are corrected by *Rebuild the history*.
 - Fixed: the activity by space did not list the private spaces to the users with *Manage spaces* who are not members of them, unlike the manual says.
 - Excel export: the *Guide* sheet describes the Interactions tab, and the languages, time zones, devices and activity by space added in 1.0.2, and the spaces to follow.
-- Documentation: the session timeout of HumHub is 4 hours by default, so *online* can mean seen up to 4 hours ago; which figures are recorded but not shown yet.
+- Documentation: the session timeout of HumHub is 4 hours by default, so *online* can mean seen up to 4 hours ago.
 
 1.0.3 (December 12, 2026)
 -------------------------
