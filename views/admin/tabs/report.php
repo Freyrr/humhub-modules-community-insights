@@ -38,7 +38,7 @@ foreach ($data['charts'] as $chart) {
     }
 }
 // Nothing recorded yet: where to look.
-$noData = Yii::t('CommunityInsightsModule.base', 'No data yet. The module records the figures with the cron jobs of HumHub: the users online every few minutes, the other figures every night. A warning at the top of the page tells when the cron jobs do not run.');
+$noData = Yii::t('CommunityInsightsModule.base', 'No data yet. The module records the figures with the cron jobs of HumHub: the users online every few minutes, the other figures once a day. A warning at the top of the page tells when the cron jobs do not run.');
 ?>
 <?php if (!empty($signals)): ?>
     <div class="ci-signals mb-4">
@@ -101,7 +101,7 @@ $noData = Yii::t('CommunityInsightsModule.base', 'No data yet. The module record
                 <?php if ($empty && !empty($chart['waiting'])): ?>
                     <p class="text-body-secondary ci-chart-empty ci-waiting"><?= implode('<br>', array_map([Html::class, 'encode'], $chart['waiting'])) ?></p>
                 <?php elseif ($empty): ?>
-                    <p class="text-body-secondary ci-chart-empty"><?= isset($chart['empty']) ? Html::encode($chart['empty']) : $noData ?></p>
+                    <p class="text-body-secondary ci-chart-empty"><?= isset($chart['empty']) ? Html::encode($chart['empty']) : (empty($chart['ownAxis']) && isset($data['noData']) ? Html::encode($data['noData']) : $noData) ?></p>
                 <?php else: ?>
                     <div class="ci-chart" data-ci-label="<?= Html::encode($chart['title']) ?>" data-ci-chart="<?= Html::encode(Json::encode($config)) ?>"></div>
                     <?php foreach ($chart['waiting'] ?? [] as $waiting): ?>
@@ -211,7 +211,7 @@ $noData = Yii::t('CommunityInsightsModule.base', 'No data yet. The module record
     <?php if (!empty($table['note'])): ?>
         <p class="text-body-secondary small"><?= Html::encode($table['note']) ?></p>
     <?php endif; ?>
-    <?php if (!empty($table['waiting'])): ?>
+    <?php if (!empty($table['waiting']) && $table['rows'] !== []): ?>
         <p class="ci-waiting text-body-secondary small"><?= Html::encode($table['waiting']) ?></p>
     <?php endif; ?>
     <div class="table-responsive mb-4">

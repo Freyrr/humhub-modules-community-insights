@@ -239,7 +239,7 @@ class Exporter
             Yii::t('CommunityInsightsModule.base', 'How the figures are recorded') => [
                 [Yii::t('CommunityInsightsModule.base', 'Users online'), Yii::t('CommunityInsightsModule.base', 'Counted every {minutes} minutes (a sample). The samples are kept for {days} days and used for the last 24 hours and the weekly pattern; the peak and the average of each day are kept for good.', ['minutes' => $minutes, 'days' => $days])],
                 [Yii::t('CommunityInsightsModule.base', 'Active users'), Yii::t('CommunityInsightsModule.base', 'Recorded from the requests of the users at each run of the cron jobs of HumHub (every minute).')],
-                [Yii::t('CommunityInsightsModule.base', 'All the other figures'), Yii::t('CommunityInsightsModule.base', 'Recorded once a day, in the night, by the cron jobs of HumHub. The figures of a day are final only after the daily run of the following night.')],
+                [Yii::t('CommunityInsightsModule.base', 'All the other figures'), Yii::t('CommunityInsightsModule.base', 'Recorded once a day by the cron jobs of HumHub. The figures of a day are final only after the daily run of the following day.')],
             ],
             Yii::t('CommunityInsightsModule.base', 'The sheets of this file') => [
                 [$labels[Report::TAB_OVERVIEW], Yii::t('CommunityInsightsModule.base', 'How the community grows and how it is used, all together: users, active users, users online, content, files and spaces.')],

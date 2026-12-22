@@ -188,6 +188,30 @@ class Series
     }
 
     /**
+     * False when no day of the period has ended (a custom period of today
+     * only): what is counted by day is not known yet, and not 0.
+     */
+    public function isStarted(): bool
+    {
+        return $this->from <= $this->lastComplete;
+    }
+
+    /**
+     * Why a chart of a custom period is empty: the days chosen, and not the
+     * recording. Null for the other periods.
+     */
+    public function noData(): ?string
+    {
+        if (self::dates($this->range) === null) {
+            return null;
+        }
+
+        return $this->isStarted()
+            ? Yii::t('CommunityInsightsModule.base', 'No data for this period.')
+            : Yii::t('CommunityInsightsModule.base', 'Today is counted when it has ended: the new users, content and the like of this period are not there yet.');
+    }
+
+    /**
      * What to know to read a custom period.
      *
      * @return string[]
@@ -197,6 +221,9 @@ class Series
         $notes = [];
         if (self::dates($this->range) === null) {
             return $notes;
+        }
+        if (!$this->isStarted()) {
+            $notes[] = $this->noData();
         }
         if ($this->to < $this->today) {
             $notes[] = Yii::t('CommunityInsightsModule.base', 'A period of the past: the totals are the ones of its last day. What is read now (users online, members, the tables that say so) does not depend on the period.');
@@ -452,10 +479,15 @@ class Series
     }
 
     /**
-     * The total of a flow over the whole period.
+     * The total of a flow over the whole period; null when none of its days
+     * has ended.
      */
-    public function total(string $metric, ?array $dimensions = null): int
+    public function total(string $metric, ?array $dimensions = null): ?int
     {
+        if (!$this->isStarted()) {
+            return null;
+        }
+
         return (int)array_sum(array_filter($this->sum($metric, $dimensions)['values'], 'is_int'));
     }
 

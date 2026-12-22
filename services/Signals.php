@@ -92,7 +92,7 @@ class Signals
         // The community depends on a handful of authors.
         $concentration = $this->series->latest(Metrics::AUTHORS_CONCENTRATION);
         if ($concentration !== null && $concentration >= 70 && $this->enoughAuthors()) {
-            $out['concentration'] = Yii::t('CommunityInsightsModule.base', 'The 10 most active authors write {percent}% of the content. If a few of them stop, the community stalls: involve new authors explicitly.', [
+            $out['concentration'] = Yii::t('CommunityInsightsModule.base', 'The 10 most active authors write {percent}% of the content and comments. If a few of them stop, the community stalls: involve new authors explicitly.', [
                 'percent' => $concentration,
             ]);
         }

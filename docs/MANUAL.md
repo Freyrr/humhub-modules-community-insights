@@ -207,7 +207,8 @@ event, a campaign, a quarter. The other tabs and the export keep it. Dates
 the other way round are put in order, an end after today becomes today,
 dates that do not exist show the last 30 days with a note. With weeks and
 months the first and the last point can be shorter, because the period
-starts and ends on the days chosen.
+starts and ends on the days chosen. With today only, the *new* figures are
+empty: a day is counted when it has ended.
 
 In a period of the past the totals are the ones of its last day, and the
 change under them compares it with as many days before. What is read now

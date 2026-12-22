@@ -86,6 +86,8 @@ class Report
         // Where the measured values start: everything before is either
         // rebuilt (marked) or absent, depending on the figure.
         $data['periodNotes'] = $this->series->notes();
+        // Before anything is recorded the reason is another one.
+        $data['noData'] = $this->series->firstMeasuredDay() === null ? null : $this->series->noData();
         $data['recordingSince'] = $this->series->firstMeasuredDay();
 
         return $data;

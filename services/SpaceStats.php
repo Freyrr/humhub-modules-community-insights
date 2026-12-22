@@ -277,6 +277,8 @@ class SpaceStats
                 'series' => $series,
             ];
         };
+        // A period of today only: not counted yet, and not 0.
+        $counted = fn(int $value): ?int => $this->series->isStarted() ? $value : null;
         $kpi = static fn(string $label, ?int $value, ?string $hint = null) => ['label' => $label, 'value' => $value, 'hint' => $hint, 'unit' => Metrics::UNIT_COUNT];
 
         $authorsChart = $chart('space-authors', Yii::t('CommunityInsightsModule.base', 'Authors'), 'column', [
@@ -295,13 +297,14 @@ class SpaceStats
 
         return [
             'periodNotes' => $this->series->notes(),
+            'noData' => $this->series->noData(),
             'kpis' => [
                 $kpi(Yii::t('CommunityInsightsModule.base', 'Members'), $this->members($id, true)[$id] ?? 0),
-                $kpi(Yii::t('CommunityInsightsModule.base', 'New members'), $this->members($id, false)[$id] ?? 0, $period),
-                $kpi(Metrics::label(Metrics::CONTENT_NEW), $this->activity('content', $id)[$id] ?? 0, $period),
-                $kpi(Metrics::label(Metrics::COMMENTS_NEW), $this->activity('comment', $id)[$id] ?? 0, $period),
-                $kpi(Metrics::label(Metrics::LIKES_NEW), $this->activity('like', $id)[$id] ?? 0, $period),
-                $kpi(Yii::t('CommunityInsightsModule.base', 'Authors'), $this->authors($id)[$id] ?? 0,
+                $kpi(Yii::t('CommunityInsightsModule.base', 'New members'), $counted($this->members($id, false)[$id] ?? 0), $period),
+                $kpi(Metrics::label(Metrics::CONTENT_NEW), $counted($this->activity('content', $id)[$id] ?? 0), $period),
+                $kpi(Metrics::label(Metrics::COMMENTS_NEW), $counted($this->activity('comment', $id)[$id] ?? 0), $period),
+                $kpi(Metrics::label(Metrics::LIKES_NEW), $counted($this->activity('like', $id)[$id] ?? 0), $period),
+                $kpi(Yii::t('CommunityInsightsModule.base', 'Authors'), $counted($this->authors($id)[$id] ?? 0),
                     Yii::t('CommunityInsightsModule.base', 'Users who wrote, commented or liked in the period')),
             ],
             'charts' => [

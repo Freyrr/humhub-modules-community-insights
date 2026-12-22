@@ -218,6 +218,29 @@ class ReportTest extends InsightsTestCase
         }
     }
 
+    public function testAPeriodOfTodayOnlyIsNotCountedYet(): void
+    {
+        $today = date('Y-m-d');
+        $day = date('Y-m-d', strtotime('-1 day'));
+        \humhub\modules\communityInsights\services\DailyStore::put($day, [Metrics::USERS_NEW => ['' => 2], Metrics::USERS_TOTAL => ['' => 5]]);
+        \Yii::$app->getModule('community-insights')->settings->set('firstDay', $day);
+
+        $data = (new Report($today . '_' . $today))->tab(Report::TAB_USERS);
+        $kpis = array_column($data['kpis'], null, 'label');
+        $this->assertNull($kpis['New users']['value']);
+        $this->assertSame(5, $kpis['Users']['value']);
+        $this->assertStringStartsWith('Today is counted', $data['noData']);
+        $this->assertContains($data['noData'], $data['periodNotes']);
+
+        // Yesterday has ended, and a past period without data says so.
+        $this->assertSame(2, array_column((new Report($day . '_' . $day))->tab(Report::TAB_USERS)['kpis'], 'value', 'label')['New users']);
+        $this->assertSame('No data for this period.', (new Report('2010-01-01_2010-02-01'))->tab(Report::TAB_USERS)['noData']);
+        // The other periods, and a module that recorded nothing: the cron jobs.
+        $this->assertNull((new Report('30d'))->tab(Report::TAB_USERS)['noData']);
+        \Yii::$app->getModule('community-insights')->settings->delete('firstDay');
+        $this->assertNull((new Report('2010-01-01_2010-02-01'))->tab(Report::TAB_USERS)['noData']);
+    }
+
     public function testRecordedFiguresHaveTheirCharts(): void
     {
         $day = self::day(-1);

@@ -13,7 +13,7 @@ use yii\db\Query;
  * already stored for those days are corrected, the measured ones too: the
  * rebuild of the history would not touch them.
  *
- * Nothing to do on a new installation, without Mail, or when it runs twice.
+ * Nothing to do on a new installation or without Mail. HumHub runs it once.
  */
 class m261222_000000_messages extends Migration
 {

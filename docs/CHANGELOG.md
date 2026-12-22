@@ -23,6 +23,8 @@ Changelog
 - Fixed: the activity by space did not list the private spaces to the users with *Manage spaces* who are not members of them, unlike the manual says.
 - Excel export: the *Guide* sheet describes the Interactions tab, and the languages, time zones, devices and activity by space added in 1.0.2, and the spaces to follow.
 - Fixed: the total of a day was the one at the hour of the daily cron job (18:00 by default), without what was created in the evening. The next daily run now sets it to the end of the day. The days recorded before the update keep the hour of their run.
+- Fixed: the guide of the Excel export and the page without data said that the figures are recorded in the night. It is once a day, at the hour of the daily cron job.
+- Fixed: the signal on the 10 most active authors named the content only. Its share counts the comments too.
 - Update from an earlier version: nothing to do. The history is kept, the corrected charts apply to it too, and no rebuild is needed.
 - Tested with HumHub 1.19.6.
 - Documentation: the session timeout of HumHub is 4 hours by default, so *online* can mean seen up to 4 hours ago.
