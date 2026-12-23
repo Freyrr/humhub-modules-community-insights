@@ -361,6 +361,8 @@ the suites.
 
 | Test class | What it covers |
 |---|---|
+| `unit/HumHubContractTest` | Tables, columns, stored values and classes of HumHub the module relies on |
+| `unit/HumHubRegressionTest` | The figures on data created by HumHub itself; every query, page and export without an error, logged ones included |
 | `unit/MigrationTest` | Collation of the "user" table (not the database default), engine, keys |
 | `unit/SamplerTest` | Users online, active users, guests, users active per day, interval |
 | `unit/SnapshotTest` | Totals, what was created per day, active users, users online per day, cleanup |
@@ -380,6 +382,52 @@ the suites.
 | `unit/ConfigureFormTest` | Defaults, validation and saving of the settings |
 | `functional/AdminAccessCest` | Menu, tabs, settings, export and access rights, also of a user with only *See admin information* |
 | `functional/SpaceAccessCest` | The statistics page of a space and who can open it |
+
+### A new version of HumHub
+
+```
+bash tests/bin/run-compatibility-tests.sh                # 1.19.0, stable and stable-nightly
+bash tests/bin/run-compatibility-tests.sh 1.19.7         # any tag of humhub/humhub
+```
+
+It runs the whole suite and the update from the last published version on
+each of them. Start from `HumHubContractTest` when something fails: it names
+the table, the column, the value or the class that changed. The module
+catches its own errors so as not to break a page of HumHub, so a broken
+query would only leave a figure empty: `HumHubRegressionTest` fails on what
+is logged too (`LogRecorder`), and compares the figures with data written by
+the models of HumHub, so that something stored in another way is noticed.
+
+A query that reads another table or column has to be added to
+`HumHubContractTest`; it fails for a table that is not listed.
+
+### An update of the module
+
+```
+bash tests/bin/run-upgrade-tests.sh          # from every tag vX.Y.Z
+bash tests/bin/run-upgrade-tests.sh v1.0.3   # from one
+HUMHUB_FROM=humhub/humhub:1.19.0 bash tests/bin/run-upgrade-tests.sh v1.0.3  # HumHub is updated too
+```
+
+The old version, from its tag, records 45 days by itself; then its files are
+replaced and the migrations run. `tests/bin/upgrade.php` checks that the
+tables are the ones of a new installation, that every value, sample and
+setting is still there, that every tab, period and export works, and that
+the daily run and the rebuild go on from there. With `MODULES_DIR` (a folder
+with the modules `mail` and `reportcontent`) it checks the interactions too,
+also that the messages counted wrong by 1.0.2 and 1.0.3 are corrected. A
+new tag is tested without changing anything.
+
+A migration that changes stored values on purpose has to be told to
+`upgrade.php`, which otherwise reports them as lost.
+
+### On GitHub
+
+`.github/workflows/compatibility.yml` runs all this on every push, on 1.19.0
+and on the current version; every Monday also on the nightly build of the next one
+(`stable-nightly`). It can be started by hand from the Actions tab for any
+tag. HumHub 1.20, in development, is not tested yet: its image has HumHub in
+`/app` instead of `/opt/humhub`, which the scripts do not handle.
 
 ## Development environment
 

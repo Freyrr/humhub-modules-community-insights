@@ -316,9 +316,14 @@ nothing to report the table says so.
   separator or quotes are enclosed in double quotes, as CSV files do.
 - *This tab, Excel*: one workbook with the series, the tables, the last
   24 hours and the weekly pattern (Online tab) as separate sheets.
-- *All tabs, Excel*: one workbook with a *Guide* sheet first (what every
-  tab contains, how the figures are recorded and how to read the columns),
-  then every tab and a *Notes* sheet that explains the figures.
+- *All tabs, Excel*: one workbook with a *Guide* sheet first, then every
+  tab and a *Notes* sheet. The guide is for who receives the file without
+  knowing the module: the list of the sheets, each with a link, what it
+  contains and which days it refers to (the period, its last day, now, the
+  last 30 or 90 days); what the figures mean, with an example of how to
+  read each; the columns and how the figures are recorded. The notes have
+  the details of the export: the period, the first day recorded, the file
+  types.
 
 Each row is a day, week or month of the selected period. The last two
 columns explain the row also in a CSV file, which has no notes: *Rebuilt*

@@ -83,11 +83,31 @@ class ExporterTest extends InsightsTestCase
 
         $names = $book->getSheetNames();
         $this->assertSame('Guide', $names[0]);
-        // The guide describes every tab.
-        $guide = array_column($book->getSheet(0)->toArray(), 0);
+        // The guide describes every tab and every sheet of the file, with a
+        // link that opens it.
+        $guide = $book->getSheet(0);
+        $rows = array_column($guide->toArray(), null, 0);
         foreach (Report::tabLabels() as $label) {
-            $this->assertContains($label, $guide);
+            $this->assertNotEmpty($rows[$label][1] ?? null, $label);
         }
+        $links = [];
+        foreach ($guide->getRowIterator() as $row) {
+            $cell = $guide->getCell('A' . $row->getRowIndex());
+            if ($cell->hasHyperlink()) {
+                $this->assertSame("sheet://'" . $cell->getValue() . "'!A1", $cell->getHyperlink()->getUrl());
+                $links[] = $cell->getValue();
+            }
+        }
+        $this->assertSame(array_slice($names, 1), $links);
+        foreach ($links as $name) {
+            $this->assertNotEmpty($rows[$name][1], "No text for the sheet $name: see ExportGuide::sheet()");
+            $this->assertNotEmpty($rows[$name][2], "No days for the sheet $name: see ExportGuide::sheet()");
+        }
+        $this->assertNotEmpty($rows['Stickiness'][2] ?? null);
+        // What the guide says is not repeated in the notes.
+        $notes = array_column($book->getSheetByName('Notes')->toArray(), 0);
+        $this->assertContains('Recording since', $notes);
+        $this->assertNotContains('Privacy', $notes);
         $this->assertContains('Overview - Data', $names);
         $this->assertContains('Online - Week', $names);
         $this->assertContains('Notes', $names);

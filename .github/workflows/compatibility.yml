@@ -1,0 +1,96 @@
+name: Compatibility
+
+# The tests on the versions of HumHub supported, on every push, and every
+# Monday also on the ones not released yet: a change of the database or of
+# the classes of HumHub is known before the administrators update.
+# From the Actions tab it can run on any tag of the image humhub/humhub.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      humhub:
+        description: 'Tag of the image humhub/humhub (e.g. 1.19.7); empty: all'
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - id: list
+        env:
+          TAG: ${{ inputs.humhub }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ -n "$TAG" ]; then
+              case "$TAG" in *[!A-Za-z0-9._-]*) echo "Not a tag" >&2; exit 1;; esac
+              echo "list=[\"$TAG\"]"
+          elif [ "$EVENT" = push ] || [ "$EVENT" = pull_request ]; then
+              echo 'list=["1.19.0","stable"]'
+          else
+              echo 'list=["1.19.0","stable","stable-nightly"]'
+          fi >> "$GITHUB_OUTPUT"
+
+  suite:
+    name: Tests (HumHub ${{ matrix.humhub }}, ${{ matrix.shard }})
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        humhub: ${{ fromJSON(needs.versions.outputs.list) }}
+        shard: ['1/2', '2/2']
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit and functional tests
+        env:
+          HUMHUB_IMAGE: humhub/humhub:${{ matrix.humhub }}
+          SHARD: ${{ matrix.shard }}
+        run: bash tests/bin/run-humhub-tests.sh
+
+  upgrade:
+    name: Update of the module (HumHub ${{ matrix.humhub }})
+    needs: versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        humhub: ${{ fromJSON(needs.versions.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The published versions, to update from.
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: humhub/mail
+          path: .modules/mail
+      - uses: actions/checkout@v4
+        with:
+          repository: humhub/reportcontent
+          path: .modules/reportcontent
+      - name: Move the other modules out of this one
+        run: mv .modules "$RUNNER_TEMP/modules"
+      - name: Update from every published version
+        env:
+          HUMHUB_IMAGE: humhub/humhub:${{ matrix.humhub }}
+          MODULES_DIR: ${{ runner.temp }}/modules
+        run: bash tests/bin/run-upgrade-tests.sh
+      - name: Update of HumHub with the module enabled
+        if: matrix.humhub != '1.19.0'
+        env:
+          HUMHUB_FROM: humhub/humhub:1.19.0
+          HUMHUB_IMAGE: humhub/humhub:${{ matrix.humhub }}
+          MODULES_DIR: ${{ runner.temp }}/modules
+        run: bash tests/bin/run-upgrade-tests.sh "$(git tag --list 'v[0-9]*' --sort=-version:refname | head -1)"

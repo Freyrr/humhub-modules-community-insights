@@ -21,12 +21,13 @@ Changelog
 - Fixed: a rebuild of the history requested while the one of the installation was running did not include the data imported in the meantime on the days already rebuilt.
 - Fixed: who joins or leaves a conversation of the module Mail was counted as a private message and as a sender. The days already recorded are corrected by the update.
 - Fixed: the activity by space did not list the private spaces to the users with *Manage spaces* who are not members of them, unlike the manual says.
-- Excel export: the *Guide* sheet describes the Interactions tab, and the languages, time zones, devices and activity by space added in 1.0.2, and the spaces to follow.
+- Excel export: the *Guide* sheet lists every sheet of the file with a link, what it contains and which days it refers to, and explains what the figures mean, with an example of how to read each. The *Notes* sheet no longer repeats it.
 - Fixed: the total of a day was the one at the hour of the daily cron job (18:00 by default), without what was created in the evening. The next daily run now sets it to the end of the day. The days recorded before the update keep the hour of their run.
 - Fixed: the guide of the Excel export and the page without data said that the figures are recorded in the night. It is once a day, at the hour of the daily cron job.
 - Fixed: the signal on the 10 most active authors named the content only. Its share counts the comments too.
 - Update from an earlier version: nothing to do. The history is kept, the corrected charts apply to it too, and no rebuild is needed.
 - Tested with HumHub 1.19.6.
+- Development: tests of what the module relies on in HumHub, of its figures on data created by HumHub, and of the update from every published version, on several versions of HumHub (also the ones not released yet).
 - Documentation: the session timeout of HumHub is 4 hours by default, so *online* can mean seen up to 4 hours ago.
 
 1.0.3 (December 12, 2026)
