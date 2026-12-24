@@ -385,7 +385,20 @@ nothing to report the table says so.
 Each row is a day, week or month of the selected period. The last two
 columns explain the row also in a CSV file, which has no notes: *Rebuilt*
 is 1 when the row contains rebuilt values, *In progress* is 1 for a week or
-month that has not ended. Sizes are in bytes (the header says so), dates
+month that has not ended.
+
+In Excel the single **rebuilt values have an orange background**, in the data
+of the charts and in the tables of content and files (a sum of the period is
+orange when a part of it is rebuilt). The other values were recorded by the
+module, or are read from HumHub at the moment of the export. The legend is in
+the *Guide*, or in the *Notes* of the export of one tab, which also say when
+the history was rebuilt last. **Rebuild the history** changes the orange
+values of the next exports, of one tab and of all of them alike, and never the
+other recorded ones; a file already downloaded does not change.
+
+The name of the file says the tab (or *all*), the period and the time of the
+export to the second, in the time zone of the platform:
+`community-insights-users-30d-2026-12-24_15-19-07.xlsx`. Sizes are in bytes (the header says so), dates
 and times are those of the platform. Nobody is listed by name.
 
 ## Settings

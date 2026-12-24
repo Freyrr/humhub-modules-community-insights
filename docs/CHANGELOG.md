@@ -1,6 +1,15 @@
 Changelog
 =========
 
+1.0.6 (December 24, 2026)
+-------------------------
+- Excel export: the **rebuilt values are orange**, one by one, in the data of the charts and in the tables of content and files, with a legend in the *Guide* (in the *Notes* of a file without guide) that says what they are and whether the file has any. The column *Rebuilt* stays, and is still the only mark of a CSV file.
+- Excel export: the *Notes* say when the history was rebuilt last.
+- The name of an exported file has the time to the second (`community-insights-users-30d-2026-12-24_15-19-07.xlsx`), and *All tabs* since the start has one *all* instead of two.
+- Fixed: a 0 of a day before the recording was not marked as rebuilt, as the other values of those days are.
+- Fixed: the time of the export was written in the time zone of the user, and not in the one of the platform as every other date of the file.
+- Update from an earlier version: nothing to do.
+
 1.0.5 (December 24, 2026)
 -------------------------
 - **Groups** (new tab, and Excel and CSV export): the groups of HumHub compared (members, active users, who writes, content, comments, likes), and the figures of one group or of all the users. Groups with fewer than 5 members are not shown, so that no single person can be recognized.

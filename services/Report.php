@@ -528,16 +528,21 @@ class Report
         $types = $this->topDimensions(Metrics::CONTENT_TOTAL);
         $totals = $this->grouped(Metrics::CONTENT_TOTAL, $types);
         $new = $this->grouped(Metrics::CONTENT_NEW, $types);
-        $rows = [];
+        $rows = $rebuilt = [];
         foreach ($s->get(Metrics::CONTENT_TOTAL) as $type => $one) {
             $values = $one['values'];
             $current = $values === [] ? null : end($values);
             $created = $s->total(Metrics::CONTENT_NEW, [$type]);
             if ($current || $created) {
                 $rows[] = [Metrics::contentTypeLabel($type), $current, $created];
+                $rebuilt[] = [false, self::lastRebuilt($one), in_array(true, $s->sum(Metrics::CONTENT_NEW, [$type])['rebuilt'], true)];
             }
         }
-        usort($rows, static fn(array $a, array $b) => ($b[1] ?? 0) <=> ($a[1] ?? 0));
+        // The most published first, each row with its marks.
+        $order = array_keys($rows);
+        usort($order, static fn(int $a, int $b) => ($rows[$b][1] ?? 0) <=> ($rows[$a][1] ?? 0));
+        $rows = array_map(static fn(int $i) => $rows[$i], $order);
+        $rebuilt = array_map(static fn(int $i) => $rebuilt[$i], $order);
         $answers = $this->answers();
 
         return [
@@ -567,7 +572,7 @@ class Report
                         ? Yii::t('CommunityInsightsModule.base', 'Published at the end of the period')
                         : Yii::t('CommunityInsightsModule.base', 'Published now'),
                     Yii::t('CommunityInsightsModule.base', 'New in the period'),
-                ], ['text', 'count', 'count'], $rows),
+                ], ['text', 'count', 'count'], $rows, $rebuilt),
             ],
         ];
     }
@@ -677,7 +682,8 @@ class Report
         $counts = $s->get(Metrics::FILES_COUNT, FileCategory::ALL);
         $sizes = $s->get(Metrics::FILES_SIZE, FileCategory::ALL);
         $totalSize = (int)$s->latest(Metrics::FILES_SIZE);
-        $rows = [];
+        $totalRebuilt = self::lastRebuilt($s->sum(Metrics::FILES_SIZE));
+        $rows = $rebuilt = [];
         foreach (FileCategory::ALL as $category) {
             $count = $this->last($counts[$category]['values'] ?? []);
             $size = $this->last($sizes[$category]['values'] ?? []);
@@ -688,6 +694,8 @@ class Report
                 $count ? (int)round($size / $count) : null,
                 $totalSize > 0 && $size !== null ? round($size / $totalSize * 100, 1) : null,
             ];
+            $marks = [self::lastRebuilt($counts[$category] ?? []), self::lastRebuilt($sizes[$category] ?? [])];
+            $rebuilt[] = [false, ...$marks, $marks[0] || $marks[1], $marks[1] || $totalRebuilt];
         }
         $byCategory = fn(string $metric) => array_map(fn(string $category) => $this->one($metric, [$category], FileCategory::label($category), $category),
             FileCategory::ALL);
@@ -713,7 +721,7 @@ class Report
                     Yii::t('CommunityInsightsModule.base', 'Size'),
                     Yii::t('CommunityInsightsModule.base', 'Average size'),
                     Yii::t('CommunityInsightsModule.base', 'Share of the storage (%)'),
-                ], ['text', 'count', 'bytes', 'bytes', 'decimal'], $rows),
+                ], ['text', 'count', 'bytes', 'bytes', 'decimal'], $rows, $rebuilt),
             ],
         ];
     }
@@ -1092,9 +1100,19 @@ class Report
         ];
     }
 
-    private function table(string $id, string $title, array $columns, array $formats, array $rows): array
+    private function table(string $id, string $title, array $columns, array $formats, array $rows, array $rebuilt = []): array
     {
-        return ['id' => $id, 'title' => $title, 'note' => null, 'columns' => $columns, 'formats' => $formats, 'rows' => $rows];
+        return ['id' => $id, 'title' => $title, 'note' => null, 'columns' => $columns, 'formats' => $formats, 'rows' => $rows, 'rebuilt' => $rebuilt];
+    }
+
+    /**
+     * Whether the last value of a series is rebuilt.
+     *
+     * @param array{rebuilt?: array<int, bool>} $series
+     */
+    private static function lastRebuilt(array $series): bool
+    {
+        return ($series['rebuilt'] ?? []) !== [] && end($series['rebuilt']);
     }
 
     private function kpi(string $label, ?int $value, ?string $hint = null, string $unit = Metrics::UNIT_COUNT, ?string $needs = null): array

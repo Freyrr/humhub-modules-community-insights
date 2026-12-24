@@ -31,6 +31,9 @@ use yii\helpers\FileHelper;
  *   weekly pattern of the users online, and a sheet of notes. "All tabs"
  *   puts every tab in the same workbook.
  *
+ * In Excel the rebuilt values are orange, with a legend in the guide, or in
+ * the notes of a file without guide. A CSV file has only the column "Rebuilt".
+ *
  * Only aggregated figures are exported, never data of a single user.
  */
 class Exporter
@@ -41,7 +44,17 @@ class Exporter
     public const FORMAT_CSV = 'csv';
     public const FORMAT_XLSX = 'xlsx';
 
+    /** Background and text of the rebuilt values: readable, and orange also in print. */
+    private const REBUILT_FILL = 'FFFFE0B2';
+    private const REBUILT_TEXT = 'FF8A4500';
+
     private Module $module;
+
+    /** Time of the export: in the name of the file and in its sheets. */
+    private int $generated;
+
+    /** Whether a value of the file is rebuilt, for the legend. */
+    private bool $hasRebuilt = false;
 
     /** @var array<int, array{tab: string, id: string, sheet: string}> the sheets written, for the guide */
     private array $sheets = [];
@@ -77,6 +90,8 @@ class Exporter
             $guide = $this->addSheet($spreadsheet, Yii::t('CommunityInsightsModule.base', 'Guide'));
         }
         $this->sheets = [];
+        $this->generated = $now ?? time();
+        $this->hasRebuilt = false;
         foreach ($tabs as $one) {
             $data = $report->tab($one);
             $prefix = count($tabs) > 1 ? $labels[$one] . ' - ' : '';
@@ -130,7 +145,85 @@ class Exporter
 
         return [
             'path' => $path,
-            'name' => sprintf('community-insights-%s-%s-%s.%s', ($tab === 'all' ? 'all' : $tabs[0]) . ($group === null ? '' : '-' . $group), $report->series->range, date('Y-m-d', $now ?? time()), $format),
+            'name' => $this->fileName($tab === 'all' ? 'all' : $tabs[0], $group, $report->series->range, $format),
+        ];
+    }
+
+    /**
+     * What the file contains and when it was made, to the second, so that
+     * two exports of a day never have the same name. All the tabs since the
+     * start are one "all".
+     */
+    private function fileName(string $tab, ?int $group, string $range, string $format): string
+    {
+        $parts = ['community-insights', $tab];
+        if ($group !== null) {
+            $parts[] = $group;
+        }
+        if ($tab !== 'all' || $range !== Series::RANGE_ALL) {
+            $parts[] = $range;
+        }
+        // No colons: Windows does not accept them in a name.
+        $parts[] = date('Y-m-d_H-i-s', $this->generated);
+
+        return implode('-', $parts) . '.' . $format;
+    }
+
+    /**
+     * In the time zone of the platform, as every date of the file and its name.
+     */
+    private function platformTime(int $time): string
+    {
+        $formatter = clone Yii::$app->formatter;
+        $formatter->timeZone = Yii::$app->timeZone;
+
+        return $formatter->asDatetime($time, 'medium');
+    }
+
+    /**
+     * Colors the rebuilt values of a column, in ranges: a cell at a time
+     * would be slow with years of days.
+     *
+     * @param array<int, bool> $rebuilt by row of the data, the first is 0
+     * @param array<int, mixed> $values
+     */
+    private function markRebuilt(Worksheet $sheet, int $column, int $firstRow, array $rebuilt, array $values): void
+    {
+        $letter = Coordinate::stringFromColumnIndex($column);
+        $start = null;
+        for ($i = 0; $i <= count($values); $i++) {
+            $marked = ($rebuilt[$i] ?? false) && ($values[$i] ?? null) !== null;
+            if ($marked) {
+                $start ??= $i;
+            } elseif ($start !== null) {
+                $this->styleRebuilt($sheet, $letter . ($firstRow + $start) . ':' . $letter . ($firstRow + $i - 1));
+                $this->hasRebuilt = true;
+                $start = null;
+            }
+        }
+    }
+
+    private function styleRebuilt(Worksheet $sheet, string $range): void
+    {
+        $sheet->getStyle($range)->applyFromArray([
+            'font' => ['color' => ['argb' => self::REBUILT_TEXT]],
+            'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['argb' => self::REBUILT_FILL]],
+        ]);
+    }
+
+    /**
+     * What the colors mean. The first line is the orange one.
+     *
+     * @return array<int, array{0: string, 1: string}>
+     */
+    private function legend(): array
+    {
+        return [
+            [Yii::t('CommunityInsightsModule.base', 'Orange background'), Yii::t('CommunityInsightsModule.base', 'Rebuilt value: not recorded on the day but computed later, wholly or in part, from the creation dates kept by HumHub, for the days before the module was installed or the days its daily run missed. What was deleted in the meantime is missing, and a new rebuild of the history can change it.')],
+            [Yii::t('CommunityInsightsModule.base', 'No background'), Yii::t('CommunityInsightsModule.base', 'Value recorded by the module, which a rebuild of the history never changes, or read from HumHub at the moment of the export.')],
+            [Yii::t('CommunityInsightsModule.base', 'In this file'), $this->hasRebuilt
+                ? Yii::t('CommunityInsightsModule.base', 'There are rebuilt values.')
+                : Yii::t('CommunityInsightsModule.base', 'There are no rebuilt values.')],
         ];
     }
 
@@ -188,6 +281,9 @@ class Exporter
         if ($format === self::FORMAT_XLSX) {
             $sheet->getStyle('A2:A' . (count($charts[0]['keys']) + 1))->getNumberFormat()
                 ->setFormatCode($times ? 'yyyy-mm-dd hh:mm' : 'yyyy-mm-dd');
+            foreach ($columns as $c => $series) {
+                $this->markRebuilt($sheet, $c + 2, 2, $series['rebuilt'], $series['values']);
+            }
             $this->autoSize($sheet, count($header));
             $sheet->freezePane('B2');
         }
@@ -222,6 +318,9 @@ class Exporter
                 }
             }
             $this->writeRow($sheet, $first + 1 + $i, $row);
+        }
+        foreach (array_keys($table['columns']) as $c) {
+            $this->markRebuilt($sheet, $c + 1, $first + 1, array_column($table['rebuilt'] ?? [], $c), array_map(static fn(array $row) => $row[$c] ?? null, $table['rows']));
         }
         if ($table['rows'] === [] && isset($table['empty'])) {
             $this->writeRow($sheet, $first + 1, [$table['empty']]);
@@ -265,9 +364,11 @@ class Exporter
         $days = $this->module->getSampleRetentionDays();
 
         $this->writeRow($sheet, 1, ['Community Insights', Yii::$app->name]);
-        $this->writeRow($sheet, 2, [Yii::t('CommunityInsightsModule.base', 'Generated'), Yii::$app->formatter->asDatetime(time(), 'medium')]);
+        $this->writeRow($sheet, 2, [Yii::t('CommunityInsightsModule.base', 'Generated'), $this->platformTime($this->generated)]);
 
-        $row = $this->guideSection($sheet, 4, Yii::t('CommunityInsightsModule.base', 'The sheets of this file'), [
+        $next = $this->guideSection($sheet, 4, Yii::t('CommunityInsightsModule.base', 'Colors of the values'), $this->legend());
+        $this->styleRebuilt($sheet, 'A5');
+        $row = $this->guideSection($sheet, $next, Yii::t('CommunityInsightsModule.base', 'The sheets of this file'), [
             [Yii::t('CommunityInsightsModule.base', 'Sheet'), Yii::t('CommunityInsightsModule.base', 'What it contains'), Yii::t('CommunityInsightsModule.base', 'Refers to')],
         ], true) - 1;
         $tab = '';
@@ -355,7 +456,7 @@ class Exporter
         ];
         $lines = [
             ['Community Insights', Yii::$app->name],
-            [Yii::t('CommunityInsightsModule.base', 'Generated'), Yii::$app->formatter->asDatetime(time(), 'medium')],
+            [Yii::t('CommunityInsightsModule.base', 'Generated'), $this->platformTime($this->generated)],
             [Yii::t('CommunityInsightsModule.base', 'Period'), $series->label() . ' (' . $series->from . ' - ' . $series->to . ')'],
             [Yii::t('CommunityInsightsModule.base', 'One row per'), $steps[$series->step]],
             [Yii::t('CommunityInsightsModule.base', 'Recording since'), $series->firstMeasuredDay() === null
@@ -367,6 +468,8 @@ class Exporter
             $lines[] = [Yii::t('CommunityInsightsModule.base', 'Group'), $group];
         }
         if (!$guide) {
+            $legend = count($lines) + 1;
+            array_push($lines, ...$this->legend());
             array_push($lines,
                 [Yii::t('CommunityInsightsModule.base', 'Totals'), Yii::t('CommunityInsightsModule.base', 'Value on the last day of the period.')],
                 [Yii::t('CommunityInsightsModule.base', 'New'), Yii::t('CommunityInsightsModule.base', 'Sum of the days of the period. The current day is counted from the next daily run.')],
@@ -381,6 +484,11 @@ class Exporter
         }
         if ($answers) {
             $lines[] = [Yii::t('CommunityInsightsModule.base', 'Answers to the content'), Report::answersNote()];
+        }
+        $rebuiltAt = (int)$this->module->settings->getUncached('backfillAt');
+        if ($rebuiltAt > 0) {
+            // Two exports of the same period can differ for this.
+            $lines[] = [Yii::t('CommunityInsightsModule.base', 'History rebuilt'), $this->platformTime($rebuiltAt)];
         }
         foreach (array_filter([...$series->notes(), $series->pendingNote()]) as $note) {
             $lines[] = [Yii::t('CommunityInsightsModule.base', 'Period'), $note];
@@ -403,6 +511,9 @@ class Exporter
             $this->writeRow($sheet, $i + 1, $line);
         }
         $sheet->getStyle('A1:A' . count($lines))->getFont()->setBold(true);
+        if (isset($legend)) {
+            $this->styleRebuilt($sheet, 'A' . $legend);
+        }
         $this->autoSize($sheet, 2);
 
         return $sheet;

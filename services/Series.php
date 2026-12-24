@@ -669,6 +669,8 @@ class Series
         $flow = $aggregation === Metrics::AGG_SUM || $metric === Metrics::MESSAGES_SENDERS;
         $average = $aggregation === Metrics::AGG_AVG;
         $first = $flow ? $this->firstDayOf($metric) : null;
+        // A 0 of a day before the recording is rebuilt as the other values: it has no row.
+        $measured = $this->firstMeasuredDay() ?? '9999-12-31';
         // Dimensions with a value in the period: the others stay unknown.
         $seen = $byDay === [] ? [] : array_replace(...array_values($byDay));
         foreach ($this->buckets as $bucket) {
@@ -695,7 +697,7 @@ class Series
                     default => (int)round(array_sum($values) / max($days, count($values))),
                 };
                 $result[$dimension]['values'][] = $value;
-                $result[$dimension]['rebuilt'][] = $rebuilt;
+                $result[$dimension]['rebuilt'][] = $rebuilt || ($values === [] && $flow && $covered && $bucket['start'] < $measured);
             }
         }
 

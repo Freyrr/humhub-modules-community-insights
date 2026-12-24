@@ -316,7 +316,8 @@ only from `Series::availableFrom()`, when their window is full; the ones
 in `Series::NOT_CARRIED` are not carried over days without a value. A flow
 is 0 from the first day of the metric, whatever the period.
 `Report` builds the tiles, charts
-and tables of each tab; `Exporter` writes the same data with PhpSpreadsheet
+and tables of each tab; `Exporter` writes the same data, with the rebuilt values in orange (`rebuilt` of a
+series, and of a table by row and column), with PhpSpreadsheet
 (shipped with HumHub).
 
 The charts are drawn in SVG by the module's own script
@@ -410,7 +411,7 @@ complete install, and are recreated otherwise.
 | `unit/InteractionsTest` | Messages, reports, friendships; modules missing, disabled or broken |
 | `unit/SpaceStatsTest` | Activity by space, spaces to follow, private spaces listed only for who can see them (page, cache and export), statistics of a space, permission defaults |
 | `unit/DevicesTest` | Device, access, browser and system; consistency of the sums between device, access and their cross table; unknown values, opt-in, cleanup, languages and time zones, errors |
-| `unit/ExporterTest` | Data of every tab, CSV and Excel export |
+| `unit/ExporterTest` | Data of every tab, CSV and Excel export, rebuilt values in orange, names of the files |
 | `unit/FileCategoryTest` | Types of files |
 | `unit/ConsoleCommandsTest` | The console commands |
 | `unit/PeopleTest` | Who writes and who only likes, the new users, the groups, the lists of content and who sees them |
