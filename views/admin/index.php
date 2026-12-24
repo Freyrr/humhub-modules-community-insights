@@ -23,6 +23,8 @@ use yii\helpers\Url;
 /* @var $warnings array<int, array{level: string, text: string}> */
 /* @var $signals array<int, array{level: string, text: string}> */
 /* @var $module Module */
+/* @var $groups array<int, string>|null id => name, in the tab "Groups" */
+/* @var $group int|null */
 
 InsightsAsset::register($this);
 $this->pageTitle = Yii::t('CommunityInsightsModule.base', 'Community Insights');
@@ -31,6 +33,8 @@ $tabs = Report::tabLabels();
 if (Yii::$app->user->can(ManageModules::class)) {
     $tabs[AdminController::TAB_SETTINGS] = Yii::t('CommunityInsightsModule.base', 'Settings');
 }
+// The group chosen in the tab "Groups", kept by its links.
+$chosen = isset($group) ? ['group' => $group] : [];
 $tabUrl = static fn(string $one) => $one === AdminController::TAB_SETTINGS
     ? ['settings']
     : ['index', 'tab' => $one, 'range' => $range];
@@ -66,14 +70,17 @@ $tabUrl = static fn(string $one) => $one === AdminController::TAB_SETTINGS
             <?= $this->render('tabs/settings', ['model' => $model, 'module' => $module]) ?>
         <?php else: ?>
             <div class="ci-toolbar d-flex flex-wrap align-items-center gap-2 mb-3">
-                <?= $this->render('_period', ['range' => $range, 'url' => static fn(array $params) => Url::to(['index', 'tab' => $tab] + $params)]) ?>
+                <?= $this->render('_period', ['range' => $range, 'url' => static fn(array $params) => Url::to(['index', 'tab' => $tab] + $chosen + $params)]) ?>
+                <?php if ($tab === Report::TAB_GROUPS && $groups !== []): ?>
+                    <?= $this->render('_group', ['groups' => $groups, 'group' => $group, 'url' => static fn(?int $id) => ['index', 'tab' => $tab, 'range' => $range] + ($id === null ? [] : ['group' => $id])]) ?>
+                <?php endif; ?>
                 <div class="dropdown ms-auto">
                     <button class="btn btn-light btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" id="community-insights-export">
                         <i class="fa fa-download"></i> <?= Yii::t('CommunityInsightsModule.base', 'Export') ?>
                     </button>
                     <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="community-insights-export">
-                        <li><?= Html::a(Yii::t('CommunityInsightsModule.base', 'This tab as CSV'), ['export', 'tab' => $tab, 'range' => $range, 'format' => Exporter::FORMAT_CSV], ['class' => 'dropdown-item', 'data-pjax' => '0']) ?></li>
-                        <li><?= Html::a(Yii::t('CommunityInsightsModule.base', 'This tab as Excel'), ['export', 'tab' => $tab, 'range' => $range, 'format' => Exporter::FORMAT_XLSX], ['class' => 'dropdown-item', 'data-pjax' => '0']) ?></li>
+                        <li><?= Html::a(Yii::t('CommunityInsightsModule.base', 'This tab as CSV'), ['export', 'tab' => $tab, 'range' => $range, 'format' => Exporter::FORMAT_CSV] + $chosen, ['class' => 'dropdown-item', 'data-pjax' => '0']) ?></li>
+                        <li><?= Html::a(Yii::t('CommunityInsightsModule.base', 'This tab as Excel'), ['export', 'tab' => $tab, 'range' => $range, 'format' => Exporter::FORMAT_XLSX] + $chosen, ['class' => 'dropdown-item', 'data-pjax' => '0']) ?></li>
                         <li><hr class="dropdown-divider"></li>
                         <li><?= Html::a(Yii::t('CommunityInsightsModule.base', 'All tabs as Excel'), ['export', 'tab' => 'all', 'range' => $range, 'format' => Exporter::FORMAT_XLSX], ['class' => 'dropdown-item', 'data-pjax' => '0']) ?></li>
                     </ul>

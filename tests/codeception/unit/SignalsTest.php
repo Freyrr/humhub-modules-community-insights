@@ -62,12 +62,36 @@ class SignalsTest extends InsightsTestCase
 
     public function testReactivationsAreGreen(): void
     {
-        $this->value(self::day(-5), Metrics::USERS_REACTIVATED, 2);
+        $this->value(self::day(-5), Metrics::USERS_REACTIVATED, 3);
         $this->value(self::day(-1), Metrics::CONTENT_NEW, 2);
 
         $signals = (new Signals())->compute();
 
         $this->assertHasLevel(Signals::GREEN, $signals);
+    }
+
+    public function testOneOrTwoUsersAreNoGoodNews(): void
+    {
+        $this->value(self::day(-5), Metrics::USERS_REACTIVATED, 2);
+        $this->value(self::day(-1), Metrics::CONTENT_NEW, 2);
+        // From 4 to 5 is +25%, and one user.
+        for ($i = 80; $i > 0; $i--) {
+            $this->value(self::day(-$i), Metrics::ACTIVE_MONTH, $i > 20 ? 4 : 5);
+        }
+
+        $this->assertNotContains(Signals::GREEN, array_column((new Signals())->compute(), 'level'));
+    }
+
+    public function testSilenceIsNotToldWhenTheDailyRunIsLate(): void
+    {
+        $this->value(self::day(-20), Metrics::CONTENT_NEW, 4);
+        $this->module()->settings->set('firstDay', self::day(-60));
+        $this->module()->settings->set('lastCompletedDay', self::day(-6));
+        $this->assertSame([], (new Signals())->compute());
+
+        // Yesterday not counted yet, as every morning: the 7 days before it are enough.
+        $this->module()->settings->set('lastCompletedDay', self::day(-2));
+        $this->assertHasLevel(Signals::RED, (new Signals())->compute());
     }
 
     public function testNoFiguresGiveNoGuesses(): void

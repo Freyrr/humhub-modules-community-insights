@@ -56,12 +56,14 @@ class Exporter
      *
      * @param string $tab a tab of Report::TABS, or "all" (Excel only)
      * @param bool $allSpaces list the private spaces too (see Report)
+     * @param int|null $group the tab "Groups" for the members of this group
      * @return array{path: string, name: string} the file and the name to give it
      */
-    public function export(string $tab, string $range, string $format, ?int $now = null, bool $allSpaces = false): array
+    public function export(string $tab, string $range, string $format, ?int $now = null, bool $allSpaces = false, ?int $group = null): array
     {
         $format = $format === self::FORMAT_XLSX || $tab === 'all' ? self::FORMAT_XLSX : self::FORMAT_CSV;
-        $report = new Report($range, $this->module, $now, $allSpaces);
+        $report = new Report($range, $this->module, $now, $allSpaces, $group);
+        $groupName = $group === null ? null : People::groups()[$group] ?? null;
         $tabs = $tab === 'all' ? Report::TABS : [in_array($tab, Report::TABS, true) ? $tab : Report::TAB_OVERVIEW];
 
         $spreadsheet = new Spreadsheet();
@@ -102,7 +104,7 @@ class Exporter
             }
         }
         if ($format === self::FORMAT_XLSX) {
-            $notes = $this->notesSheet($spreadsheet, $report, isset($guide), in_array(Report::TAB_INTERACTIONS, $tabs, true), in_array(Report::TAB_CONTENT, $tabs, true));
+            $notes = $this->notesSheet($spreadsheet, $report, isset($guide), in_array(Report::TAB_INTERACTIONS, $tabs, true), in_array(Report::TAB_CONTENT, $tabs, true), $groupName);
             if (isset($guide)) {
                 $this->listSheet('', ExportGuide::NOTES, $notes);
                 $this->writeGuide($guide, $labels);
@@ -128,7 +130,7 @@ class Exporter
 
         return [
             'path' => $path,
-            'name' => sprintf('community-insights-%s-%s-%s.%s', $tab === 'all' ? 'all' : $tabs[0], $report->series->range, date('Y-m-d', $now ?? time()), $format),
+            'name' => sprintf('community-insights-%s-%s-%s.%s', ($tab === 'all' ? 'all' : $tabs[0]) . ($group === null ? '' : '-' . $group), $report->series->range, date('Y-m-d', $now ?? time()), $format),
         ];
     }
 
@@ -342,7 +344,7 @@ class Exporter
      * The details of the export. What the figures are is left to the guide,
      * when the file has one.
      */
-    private function notesSheet(Spreadsheet $spreadsheet, Report $report, bool $guide, bool $interactions = false, bool $answers = false): Worksheet
+    private function notesSheet(Spreadsheet $spreadsheet, Report $report, bool $guide, bool $interactions = false, bool $answers = false, ?string $group = null): Worksheet
     {
         $sheet = $this->addSheet($spreadsheet, Yii::t('CommunityInsightsModule.base', 'Notes'));
         $series = $report->series;
@@ -361,6 +363,9 @@ class Exporter
                 : Yii::$app->formatter->asDate($series->firstMeasuredDay(), 'medium') . ' — ' . Yii::t('CommunityInsightsModule.base', 'active and online users, returns after an absence and the cohorts exist only from this day on; the other figures are rebuilt also before')],
             [Yii::t('CommunityInsightsModule.base', 'Time zone'), Yii::t('CommunityInsightsModule.base', 'Days and hours of the platform ({timeZone}).', ['timeZone' => Yii::$app->timeZone])],
         ];
+        if ($group !== null) {
+            $lines[] = [Yii::t('CommunityInsightsModule.base', 'Group'), $group];
+        }
         if (!$guide) {
             array_push($lines,
                 [Yii::t('CommunityInsightsModule.base', 'Totals'), Yii::t('CommunityInsightsModule.base', 'Value on the last day of the period.')],
@@ -377,7 +382,7 @@ class Exporter
         if ($answers) {
             $lines[] = [Yii::t('CommunityInsightsModule.base', 'Answers to the content'), Report::answersNote()];
         }
-        foreach ($series->notes() as $note) {
+        foreach (array_filter([...$series->notes(), $series->pendingNote()]) as $note) {
             $lines[] = [Yii::t('CommunityInsightsModule.base', 'Period'), $note];
         }
         // Why some interactions have no sheet or no column.

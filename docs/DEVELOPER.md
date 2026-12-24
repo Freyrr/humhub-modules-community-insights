@@ -200,12 +200,31 @@ information*.
 
 `Answers` reads them live too, for the period: an answer comes days after
 the content, so a daily value would have to be corrected later, and all the
-dates needed are in HumHub also for the past. One query finds, for each
-content of the period, its first comment and its first like of another user
-within 7 days (correlated on `content_id`, indexed in both tables), and
-groups them by day, kind and minutes; the median is computed on those
-groups. `ReadCache` keeps the result, as for the lists of spaces. An error
+dates needed are in HumHub also for the past. For each content of
+the period a subquery finds its first comment and its first like of another
+user within 7 days (correlated on `content_id`, indexed in both tables).
+The database groups them twice: per period of the chart and kind, and per
+minutes to the first answer for the median, at most 10,081 rows. What PHP
+reads does not grow with the content. `ReadCache` keeps the result, as for the lists of spaces. An error
 leaves a warning in the tab and the other figures as they are.
+
+### People, groups and lists of content
+
+`People` reads live, for all the users or for the members of one group
+(`$group`): who writes and who only likes, what the new users do in their
+first 7 days, the active users from the active days, content, comments and
+likes. The daily table has no figure per group: the members of a group change
+and HumHub keeps no history of them, so a stored value could not be
+explained later. `People::groups()` lists only the groups with at least
+`MIN_GROUP` enabled members, and the controller accepts no other id.
+
+`ContentLists` finds the content with most answers and without answers with
+one query of 100 candidates, and asks `Content::canView()` for each until it
+has 10. The private spaces closed to the viewer (`SpaceStats::closed()`) are
+left out before that: `canView()` lets everybody see their public content,
+but the page of the space answers 404. The list depends on who asks, so it is neither cached nor part of
+`Report::tab()`: the controller adds it to the page, and the exports never
+have it.
 
 ## Access
 
@@ -222,12 +241,19 @@ every space: the module checks it itself, since `visible()` asks that
 permission of the profile of the user and not of the groups (HumHub 1.19.5 and 1.19.6)
 and hides the private spaces from administrators who are not members. The cache holds the
 figures of every space and is shared by all the users; the filter runs
-after it and before the limit of 100 spaces. Only the console export,
+after it and before the limit of 100 spaces. A private space that HumHub does
+not open to the viewer (`SpaceStats::closed()`: not a member and not a system
+administrator) is listed without a link. Only the console export,
 which has no user, asks for every space (`$allSpaces`).
+
+The entry *Statistics* of a space is in two menus: under the gear icon
+(`HeaderControlsMenu`) for who can open the page, and under the stream
+(`space\widgets\Menu`) only for *See admin information*. It is left out of a
+private space the user is not a member of, where HumHub shows no menu.
 
 ## Engagement and signals
 
-The engagement figures (who writes: authors per day, week and month, the
+The engagement figures (participants per day, week and month, `authors.*`, the
 concentration of the contributions, the spaces alive) are read from the
 same permanent tables as the flows — content, comments and likes — so they
 share their semantics: measured for yesterday, rebuilt for the days the
@@ -273,7 +299,10 @@ sum; peaks: maximum; averages: average). The last 12 months start on a
 Monday, so that the first week is whole. The change of a total starts from
 its value at the end of the day before the period (`Series::totalAt()`): 0
 before the first day of a rebuilt history, unknown before a first measure.
-It ends at `$lastComplete`, like the flows shown next to it. The daily run
+It ends at `$lastComplete`, like the flows shown next to it: the last day
+the daily run has completed (`lastCompletedDay`), so that yesterday is a gap
+and not 0 until the run. What is read live from the tables of HumHub ends at
+`$lastEnded` instead, which is yesterday. The daily run
 stores the totals of today at its hour, and those of yesterday again at
 midnight (`Snapshot::before()`: the totals now without what was created
 today). `m261222_000000_messages` corrects, at the update, the messages
@@ -379,6 +408,7 @@ the suites.
 | `unit/ExporterTest` | Data of every tab, CSV and Excel export |
 | `unit/FileCategoryTest` | Types of files |
 | `unit/ConsoleCommandsTest` | The console commands |
+| `unit/PeopleTest` | Who writes and who only likes, the new users, the groups, the lists of content and who sees them |
 | `unit/ConfigureFormTest` | Defaults, validation and saving of the settings |
 | `functional/AdminAccessCest` | Menu, tabs, settings, export and access rights, also of a user with only *See admin information* |
 | `functional/SpaceAccessCest` | The statistics page of a space and who can open it |

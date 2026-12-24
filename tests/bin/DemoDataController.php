@@ -19,6 +19,7 @@ use humhub\modules\content\models\Content;
 use humhub\modules\post\models\Post;
 use humhub\modules\space\models\Space;
 use humhub\modules\user\models\Profile;
+use humhub\modules\user\models\Group;
 use humhub\modules\user\models\User;
 use Yii;
 use yii\console\Controller;
@@ -79,10 +80,12 @@ class DemoDataController extends Controller
         Yii::$app->user->setIdentity($admin);
         $users = $this->users($admin);
         $this->spaces($users);
+        $this->groups($users);
         $posts = $this->posts();
         Yii::$app->user->setIdentity($admin);
         $this->files($posts);
         $this->saveMembers();
+        $this->firstSteps();
         $this->interactions($posts);
 
         /** @var Module $module */
@@ -175,6 +178,44 @@ class DemoDataController extends Controller
                     && ($name !== 'Archive 2024' || $person['joined'] < $created + 200 * 86400)) {
                     $space->addMember($user->id);
                     $this->members[$space->id][$user->id] = min(time(), max($person['joined'], $created) + mt_rand(0, 25 * 86400));
+                }
+            }
+        }
+    }
+
+    /**
+     * Two new users out of five write in their first days: their first
+     * comment comes 1 to 5 days after the registration.
+     */
+    private function firstSteps(): void
+    {
+        $db = Yii::$app->db;
+        foreach ($this->people as $id => $person) {
+            if ($id === 1 || $id % 5 > 1) {
+                continue;
+            }
+            $at = date('Y-m-d H:i:s', $person['joined'] + (1 + $id % 5) * 86400 + 3600);
+            $comment = $db->createCommand('SELECT id FROM comment WHERE created_by = :id ORDER BY created_at LIMIT 1', [':id' => $id])->queryScalar();
+            $content = $db->createCommand('SELECT id FROM content WHERE created_at < :at AND created_by <> :id ORDER BY created_at DESC LIMIT 1', [':at' => $at, ':id' => $id])->queryScalar();
+            if ($comment && $content && $at < date('Y-m-d H:i:s')) {
+                $db->createCommand()->update('comment', ['created_at' => $at, 'content_id' => $content], ['id' => $comment])->execute();
+            }
+        }
+    }
+
+    /**
+     * Two groups, to compare them in the tab "Groups".
+     *
+     * @param User[] $users
+     */
+    private function groups(array $users): void
+    {
+        foreach (['Editors' => [7, 2], 'Support' => [5, 3]] as $name => [$every, $first]) {
+            $group = new Group(['name' => $name]);
+            $group->save(false);
+            foreach ($users as $user) {
+                if ($user->id % $every === $first) {
+                    $group->addUser($user);
                 }
             }
         }

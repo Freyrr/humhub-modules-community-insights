@@ -14,6 +14,7 @@ use humhub\modules\communityInsights\Module;
 use humhub\modules\communityInsights\services\Backfill;
 use humhub\modules\communityInsights\services\Exporter;
 use humhub\modules\communityInsights\services\Health;
+use humhub\modules\communityInsights\services\People;
 use humhub\modules\communityInsights\services\Report;
 use humhub\modules\communityInsights\services\Series;
 use humhub\modules\communityInsights\services\Signals;
@@ -70,14 +71,18 @@ class AdminController extends Controller
         return true;
     }
 
-    public function actionIndex($tab = Report::TAB_OVERVIEW, $range = Series::RANGE_30D, $from = '', $to = '')
+    /**
+     * The parameters are typed: for one sent as an array (?range[]=x) Yii
+     * answers "bad request" before the action.
+     */
+    public function actionIndex(string $tab = Report::TAB_OVERVIEW, string $range = Series::RANGE_30D, string $from = '', string $to = '', string $group = '')
     {
         if ($tab === self::TAB_SETTINGS) {
             return $this->redirect(['settings']);
         }
         $tab = in_array($tab, Report::TABS, true) ? $tab : Report::TAB_OVERVIEW;
         $warnings = (new Health($this->module))->warnings();
-        $range = Series::requested((string)$range, (string)$from, (string)$to);
+        $range = Series::requested($range, $from, $to);
         if (!Series::isValid($range)) {
             $range = Series::RANGE_30D;
             $warnings[] = ['level' => 'info', 'text' => Yii::t('CommunityInsightsModule.base', 'The dates are not valid: the last 30 days are shown.')];
@@ -86,13 +91,25 @@ class AdminController extends Controller
         // The tables of the module may be missing or damaged (a migration
         // failed, a backup partly restored): the page still opens, with a
         // warning instead of the figures.
+        $groups = [];
         try {
-            $report = new Report($range, $this->module);
+            if ($tab === Report::TAB_GROUPS) {
+                $groups = People::groups();
+                if ($group !== '' && !isset($groups[(int)$group])) {
+                    $warnings[] = ['level' => 'info', 'text' => Yii::t('CommunityInsightsModule.base', 'This group does not exist or has fewer than {count} members: all the users are shown.', ['count' => People::MIN_GROUP])];
+                }
+            }
+            $group = isset($groups[(int)$group]) ? (int)$group : null;
+            $report = new Report($range, $this->module, null, false, $group);
             $data = $report->tab($tab);
+            if ($tab === Report::TAB_CONTENT) {
+                array_push($data['tables'], ...$report->contentLists());
+            }
             $range = $report->series->range;
         } catch (\Throwable $e) {
             Yii::error($e, 'community-insights');
             $data = null;
+            $group = null;
             $warnings[] = ['level' => 'warning', 'text' => Yii::t('CommunityInsightsModule.base',
                 'The figures cannot be read: the tables of the module are missing or damaged. The error was logged; disabling and enabling the module starts the recording over, but loses the history.')];
         }
@@ -112,6 +129,8 @@ class AdminController extends Controller
             'data' => $data,
             'warnings' => $warnings,
             'signals' => $signals,
+            'groups' => $groups,
+            'group' => $group,
             'module' => $this->module,
         ]);
     }
@@ -156,14 +175,14 @@ class AdminController extends Controller
         return $this->redirect(['settings']);
     }
 
-    public function actionExport($tab = Report::TAB_OVERVIEW, $range = Series::RANGE_30D, $format = Exporter::FORMAT_CSV)
+    public function actionExport(string $tab = Report::TAB_OVERVIEW, string $range = Series::RANGE_30D, string $format = Exporter::FORMAT_CSV, string $group = '')
     {
-        $tab = (string)$tab;
         if ($tab !== 'all' && !in_array($tab, Report::TABS, true)) {
             throw new BadRequestHttpException('Unknown tab.');
         }
         try {
-            $file = (new Exporter($this->module))->export($tab, (string)$range, (string)$format);
+            $group = $tab === Report::TAB_GROUPS && isset(People::groups()[(int)$group]) ? (int)$group : null;
+            $file = (new Exporter($this->module))->export($tab, $range, $format, null, false, $group);
         } catch (\Throwable $e) {
             Yii::error($e, 'community-insights');
             $this->view->error(Yii::t('CommunityInsightsModule.base', 'The export failed. The error was logged.'));

@@ -25,25 +25,40 @@ the space itself (see *Statistics of a space*).
 | Tab | What it shows |
 |---|---|
 | Overview | Users, active users, new content, users online: the main figures at a glance, and the signals (below). |
-| Engagement | Who writes, not only who reads: authors per day/week/month, how concentrated the contributions are, spaces alive, members back after an absence, the cohorts by month of registration, and when the community writes. |
-| Users | Total and new users, status, accounts that never signed in, daily/weekly/monthly active users and their ratio, users by language and by time zone, now and over time. |
+| Engagement | Who writes, who only likes and who only reads: participants per day/week/month, how concentrated the contributions are, spaces alive, members back after an absence, the cohorts by month of registration, and when the community writes. |
+| Users | Total and new users, status, accounts that never signed in, daily/weekly/monthly active users and their ratio, what the new users do in their first days, users by language and by time zone, now and over time. |
+| Groups | The groups of HumHub compared, and the figures of the members of one of them (see *Groups*). |
 | Online | Last 24 hours (users online, active, guests), daily peak and average, peak of the guests, average by weekday and hour, devices, browsers and systems (below). |
-| Content | Content by type, new content by type, comments and likes (new and in total), how much content gets an answer and how fast (below). |
+| Content | Content by type, new content by type, comments and likes (new and in total), how much content gets an answer and how fast (below), the content without answers and the one with most answers. |
 | Interactions | Private messages, reported content and friendships, when their modules are there (below). |
 | Files | Number of files and storage used by type, uploads. |
-| Spaces | Total and new spaces, status and visibility, and the activity of each space in the period (members, new members, content, comments, likes, authors), for the spaces the viewer can see; the spaces to follow (see *Spaces to follow*); the name of a space opens its statistics. |
+| Spaces | Total and new spaces, status and visibility, and the activity of each space in the period (members, new members, content, comments, likes, participants), for the spaces the viewer can see; the spaces to follow (see *Spaces to follow*); the name of a space opens its statistics. |
 | Settings | The settings and the status of the module. |
 
 Each tab starts with tiles of the current figures; the change shown under
 a tile is the change in the selected period, from the end of the day before
 it to yesterday (today is not complete, and the *new* figures leave it out
 too), against the change of the period of the same length just before
-("+12 in the period (+9 in the previous one)"). A total recorded for the
+("+12 in the period (+9 in the previous one)"). The *new* figures have the
+same comparison: "Last 30 days (9 in the previous one)". A total recorded for the
 first time within the period changes from that first value: what was there
 before is unknown. The change can still differ a little from the *new*
 figures: it is what remains after the deletions, and the days recorded by
 versions before 1.0.4 have the total at the hour of the daily cron job of
 HumHub (18:00 by default) instead of the end of the day.
+
+A day is counted by the daily run after it has ended (18:00 by default).
+Until then yesterday is a gap in the charts and is left out of the tiles,
+and a note at the top says up to which day the figures are counted. What is
+read from the tables of HumHub when the page opens (*who writes and who only
+likes*, *new users who write*, the Groups tab, the statistics of a space)
+goes up to yesterday at once, so it can be a day ahead of the other figures.
+
+*Enabled users* are the accounts that can sign in; the total under it counts
+also the disabled ones and the ones waiting for approval. *Active now* are
+the users with a request in the last minutes, *online now* the ones whose
+session has not ended, who may have left hours ago. A percentage of fewer
+than 5 users or content items is not shown: the counts are.
 
 ### Signals
 
@@ -51,9 +66,9 @@ The Overview opens with the signals: a reading of the figures of the last
 90 days as traffic lights. **Red**: something is wrong now (a week without
 anything published, monthly active users at half of their best, the
 community depending on a handful of authors, once it has at least 30). **Yellow**: a trend is
-getting worse (declining active users, authors or registrations). **Green**:
+getting worse (declining active users, participants or registrations). **Green**:
 something is going well (growth, members coming back, contributions
-spreading over more authors). Every signal suggests what to look at or do;
+spreading over more authors; one or two users are not enough). Every signal suggests what to look at or do;
 a figure the module cannot read produces no signal instead of a guess.
 
 The thresholds are calibrated on communities of a medium size. In a small
@@ -66,15 +81,18 @@ there as hints to verify, not as verdicts.
 The Engagement tab is about who writes, because a community lives of its
 authors more than of its readers:
 
-- **Authors** counts the users who created content, a comment or a like,
-  per day, week and month — the same three measures as the active users,
-  for the ones who contribute. The tile *Authors among the active* is
-  their share of the monthly active users: how many of the people present
-  take part instead of only reading. It never shows more than 100%: the
-  authors are counted from what they created, the actives from the
+- **Users who write** are the ones who created content or a comment in the
+  last 30 days; under the tile, how many more only gave likes. The chart
+  *Who writes and who only likes* shows both over time, each user once per
+  day, week or month. The tile *Writers among the active* is the share of
+  the monthly active users who write. It never shows more than 100%: the
+  writers are counted from what they created, the actives from the
   sessions, and content created without a web session (API, email,
-  console) makes an author who never appears among the active, so the
+  console) makes a writer who never appears among the active, so the
   share could pass 100% and is capped.
+- **Participants** counts the users who created content, a comment or a
+  like, per day, week and month — the same three measures as the active
+  users, for the ones who take part (*Authors* until version 1.0.4).
 - **Concentration** is the share of the content and comments of the last
   30 days written by the 10 most active authors. Above 70% the community
   depends on a few people, and the signals say so in red. The chart shows
@@ -90,7 +108,8 @@ authors more than of its readers:
   many of each are still active in the last 30 days: whether who arrives
   stays, or the community fills a leaking bucket. Cohorts and reactivations
   are measured from the active days and build up from the installation;
-  authors, concentration and spaces alive are rebuilt for the whole history.
+  participants, concentration and spaces alive are rebuilt for the whole
+  history. A month with fewer than 5 registrations has no percentage.
 - The **retention of the cohorts** is the classic triangle: a row per
   cohort, a column per month since the registration (+0 is the registration
   month itself), the share still active in the 30 days up to the end of
@@ -101,6 +120,39 @@ authors more than of its readers:
 - **When the community writes** is the heatmap of the content created per
   weekday and hour of the last 90 days: against the heatmap of the users
   online (when they read), it tells when to publish and animate.
+
+### New users
+
+The tile *New users who write* (Users tab) is the share of the users
+registered in the period who wrote content or a comment within 7 days. The
+chart shows also who only gave likes and who did nothing. Only enabled
+accounts count, and each one after its 7 days have passed.
+
+### Groups
+
+The Groups tab reads the groups of HumHub (*Administration → Users →
+Groups*). The table compares them: enabled members, active users, users who
+write, content, comments and likes of the period. The button *Group* shows
+the tiles and the charts of the members of one group; the periods and the
+export keep it.
+
+- The members are the ones of now, also for the past: HumHub does not keep
+  who was in a group before. A user of two groups counts in both.
+- Everything is read when the tab opens, since the figures recorded every
+  day do not know the groups. The active users are there for the days kept
+  (62 by default).
+- A group with fewer than 5 enabled members is not shown: its figures would
+  tell what single persons do.
+
+### Content without answers, content with most answers
+
+Two lists at the end of the Content tab, at most 10 rows each, for the
+content published in the period: the one nobody but its author commented or
+liked yet, the most recent first, and the one with most comments and likes
+of other users until now. The title opens the content. Each viewer gets only
+the content they can open in HumHub (nothing of the private spaces they are
+not a member of), the author is not shown, and the lists
+are not in the exports.
 
 ### Interactions
 
@@ -245,10 +297,10 @@ the peak "at 14:00" of the platform, not of their own clock.
   *monthly*: users with a request in the 7 and 30 days up to the last day
   of the point. A user is counted once per line, so the weekly line is
   always above the daily one; the closer they are, the more the same
-  people come back every day. *Stickiness* (Users tab) is daily / monthly
-  on the last complete day with both (in a period of the past, within its
-  last 30 days): how many of the monthly active users come back every
-  day.
+  people come back every day. *Stickiness* (Users tab) is daily / monthly,
+  as the average of the last 30 days of the period: how many of the
+  monthly active users come on an average day. A single day would say more
+  of its weekday than of the community.
 - **Guests** are sessions without a signed-in user: visitors, but also
   search engines and other bots, which can be most of them on a platform
   with public content.
@@ -259,9 +311,12 @@ the peak "at 14:00" of the platform, not of their own clock.
 
 ## Statistics of a space
 
-Each space has its own statistics: **menu of the space (gear icon) →
-Statistics**. They show the members now, the new members, the content,
-comments and likes and the authors of the period, with the same periods
+Each space has its own statistics. Users with the permission *See admin
+information* find **Statistics** in the menu of the space, under *Stream*;
+the owner and the administrators of the space find it under the **gear
+icon**. They are a page of their own, never shown in the stream. They show
+the members now, the new members, the content, comments and likes and the
+participants (who wrote, commented or liked) of the period, with the same periods
 and charts as the module page. They are read at the moment from the
 tables of HumHub: deleted content and the members who left are not
 counted. The line of the members is therefore called *Current members, by
@@ -280,7 +335,9 @@ information* see them for every space. Only aggregated figures are shown.
 The table of the Spaces tab, and its sheet in the Excel exports, list only
 the spaces the viewer can see in HumHub: a private (invisible) space
 appears only for its members and for the users with the permission *Manage
-spaces*. The totals of the tab count every space, without names. The
+spaces*. Who has that permission without being a member of the space (and is
+not a system administrator) sees its name without a link, since HumHub does
+not open the space to them. The totals of the tab count every space, without names. The
 export of the console lists every space.
 
 ### Spaces to follow
@@ -504,7 +561,7 @@ figure of who is using the platform now.
 | `active.day` | Average | Users with at least one request on the day (DAU). Over a week or a month: the average per day. |
 | `active.week` | Total | Users with a request in the 7 days ending on the day (WAU). |
 | `active.month` | Total | Users with a request in the 30 days ending on the day (MAU). |
-| Stickiness | — | DAU / MAU of the last complete day with both (at most 30 days ago), in percent: how many of the monthly users come back every day. |
+| Stickiness | — | Average DAU / average MAU of the last 30 days of the period, over the days with both, in percent: how many of the monthly users come on an average day. |
 
 Online and active (sample) are counts at the moment of the sample, like a
 photo every few minutes: the peaks are the highest counts among the
@@ -544,8 +601,8 @@ charts show the most frequent types and sum the others as *Other*.
 
 ### Engagement
 
-Who writes, not only who reads. Authors, concentration and spaces alive
-are read from what was created (published content — drafts, scheduled and
+Who writes, not only who reads. Participants (`authors.*`), concentration
+and spaces alive are read from what was created (published content — drafts, scheduled and
 deleted content are left out, like in the flows — comments and likes, which
 HumHub keeps): they are exact like the flows, and like the flows they are rebuilt
 for the history and miss what was deleted in the meantime. Reactivations
@@ -560,6 +617,8 @@ few weeks only.
 | `authors.month` | Total | The same over 30 days. |
 | `authors.concentration` | Total | Share of the content and comments of the 30 days up to the day written by the 10 authors who wrote most, in percent. High: the community depends on a few. |
 | `authors.concentration_content` | Total | The same share on the published content alone, without the comments: the concentration of who writes, against who discusses. |
+| Users who write, who only like (read when the tab opens) | — | Different users with published content or a comment, and the other ones with a like, per period and in the last 30 days. |
+| New users who write (read when the tab opens) | — | Enabled users registered in the period with published content or a comment within 7 days, counted from the 8th day after the registration. |
 | `spaces.active` | Total | Spaces with published content in the 30 days up to the day. |
 | `users.reactivated` | New | Users active on the day after a silence of at least 30 days. A user never seen before is not a reactivation; a return after a silence longer than the retention of the active days cannot be told from a first activity and is missed. The active days are kept for 62 days, so only returns after an absence of 30 to about 60 days are seen. |
 | `cohort.size` | Total | Users registered in the month given by the dimension (`YYYY-MM`), deleted users left out. |
@@ -572,10 +631,10 @@ active in the 30 days up to the end of that month. It is the classic cohort
 retention, with one honest limit: the cells of the months before the start of
 the recording are empty, because the activity of a day cannot be rebuilt.
 
-The authors and the active users are counted in different ways: authors
+The writers and the active users are counted in different ways: writers
 from what they created, actives from the sessions. Content created
 without a web session (through the API, by email, by the console) makes
-an author who is not an active user, so the raw share of authors among
+a writer who is not an active user, so the raw share of writers among
 the active could pass 100%; the tile caps it at 100%.
 
 ### Devices
@@ -624,13 +683,14 @@ Not recorded every day: read at the moment from the tables of HumHub for
 the period shown, so the table of the module does not grow with the
 number of spaces. Members are the memberships with status *member*;
 content is the published content of the space; comments and likes are the
-ones on that content; authors are the users who created content, comments
+ones on that content; participants are the users who created content, comments
 or likes in the space in the period, each counted once. Deleted content
 and the members who left are not counted. The members over time are the
 current members counted from the day each one joined (*Current members, by
 the day they joined*): a line that never goes down, not the history of the
 membership. The activity by space and the spaces to follow of the Spaces tab,
-and the answers of the Content tab, are kept in the cache for 5 minutes
+the answers of the Content tab, who writes, the new users and the groups are
+kept in the cache for 5 minutes
 (`spaceRankingCacheSeconds`).
 
 ### Files

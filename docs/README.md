@@ -27,8 +27,8 @@ members use a phone or a computer?
   days.
 - **Daily, weekly and monthly active users** and their ratio
   (*stickiness*), counted without counting anybody twice.
-- **Engagement**: who writes, not only who reads. Authors per day, week
-  and month, how concentrated the contributions are, spaces alive, members
+- **Engagement**: who writes, who only likes and who only reads. Participants
+  per day, week and month, how concentrated the contributions are, spaces alive, members
   back after an absence, cohorts by month of registration and their
   retention, and when the
   community writes.
@@ -36,7 +36,7 @@ members use a phone or a computer?
   traffic lights (red, yellow, green), each with what to look at.
 - **Statistics of each space**: the activity of every space on the
   Spaces tab, and in each space a page for its administrators (members,
-  new members, content, comments, likes and authors over time), with its
+  new members, content, comments, likes and participants over time), with its
   own permission.
 - **Spaces to follow**: the spaces silent for 30 days, never used, or with
   half of the activity of the month before, the ones that lost most first.
@@ -55,7 +55,10 @@ members use a phone or a computer?
   rebuilt from the creation dates kept by HumHub; rebuilt values are shown
   as such.
 - **Answers to the content**: how much content gets a comment or a like of
-  another user within 7 days, and how long the first one takes.
+  another user within 7 days, how long the first one takes, and the lists of
+  the content without answers and with most answers, to act on.
+- **New users**: how many write within 7 days of the registration.
+- **Groups**: the groups of HumHub compared, and the figures of one of them.
 - **Periods**: last 30 and 90 days per day, last 12 months per week, since
   the start per month, or the dates you choose.
 - **Export** of every tab to CSV or Excel, or of all tabs to one Excel

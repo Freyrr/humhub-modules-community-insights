@@ -52,9 +52,9 @@ class SpaceController extends ContentContainerController
         return true;
     }
 
-    public function actionIndex($range = Series::RANGE_30D, $from = '', $to = '')
+    public function actionIndex(string $range = Series::RANGE_30D, string $from = '', string $to = '')
     {
-        $range = Series::requested((string)$range, (string)$from, (string)$to);
+        $range = Series::requested($range, $from, $to);
         $series = new Series($range);
         try {
             $data = (new SpaceStats($series))->report($this->contentContainer);

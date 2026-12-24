@@ -31,6 +31,9 @@ class Signals
      */
     public const MIN_AUTHORS_FOR_CONCENTRATION = 30;
 
+    /** Good news of fewer users than this is chance, not a trend. */
+    public const MIN_USERS = 3;
+
     private Series $series;
 
     public function __construct(?Series $series = null)
@@ -72,7 +75,9 @@ class Signals
         // Silence: nothing written in a week, in a community that writes.
         $newContent = $this->daily(Metrics::CONTENT_NEW);
         $lastWeek = array_sum(array_slice($newContent, -7));
-        if ($lastWeek === 0 && array_sum($newContent) > 0) {
+        // Not when the daily run is late: the last days recorded are not the last 7.
+        $recent = $this->series->lastComplete >= date('Y-m-d', strtotime($this->series->yesterday . ' -1 day'));
+        if ($recent && $lastWeek === 0 && array_sum($newContent) > 0) {
             $out['content'] = Yii::t('CommunityInsightsModule.base', 'Nothing was published in the last 7 days. A community that does not write loses its readers: consider posting something yourself or asking a member to.');
         }
 
@@ -140,8 +145,10 @@ class Signals
             $keys = array_keys($authors);
             $monthAgo = $authors[$keys[count($keys) - 31]] ?? null;
             if ($monthAgo && $latest < $monthAgo * 0.8) {
-                $out['authors'] = Yii::t('CommunityInsightsModule.base', 'The authors of the last 30 days declined by {percent}% in a month. Fewer voices today means fewer readers tomorrow.', [
+                $out['authors'] = Yii::t('CommunityInsightsModule.base', 'The users who write or react declined by {percent}% in a month ({before} to {count}). Fewer voices today can mean fewer readers tomorrow.', [
                     'percent' => (int)round((1 - $latest / $monthAgo) * 100),
+                    'before' => $monthAgo,
+                    'count' => $latest,
                 ]);
             }
         }
@@ -162,8 +169,10 @@ class Signals
             $latest = end($mau);
             $keys = array_keys($mau);
             $monthAgo = $mau[$keys[count($keys) - 31]] ?? null;
-            if ($monthAgo && $latest >= $monthAgo * 1.1) {
-                $out[] = Yii::t('CommunityInsightsModule.base', 'The monthly active users grew by {percent}% in a month. Whatever you did recently, it is worth doing again.', [
+            if ($monthAgo && $latest >= $monthAgo * 1.1 && $latest - $monthAgo >= self::MIN_USERS) {
+                $out[] = Yii::t('CommunityInsightsModule.base', 'The monthly active users grew by {percent}% in a month ({before} to {count}).', [
+                    'before' => $monthAgo,
+                    'count' => $latest,
                     'percent' => (int)round(($latest / $monthAgo - 1) * 100),
                 ]);
             }
@@ -171,8 +180,8 @@ class Signals
 
         // Members coming back.
         $reactivated = array_sum(array_slice($this->daily(Metrics::USERS_REACTIVATED), -30));
-        if ($reactivated > 0) {
-            $out[] = Yii::t('CommunityInsightsModule.base', '{count, plural, one{# member came back} other{# members came back}} after at least a month of absence, in the last 30 days. Something still draws people back.', [
+        if ($reactivated >= self::MIN_USERS) {
+            $out[] = Yii::t('CommunityInsightsModule.base', '{count} members came back after at least a month of absence, in the last 30 days.', [
                 'count' => $reactivated,
             ]);
         }

@@ -63,16 +63,18 @@ class ReportTest extends InsightsTestCase
         $this->assertSame(-1, $this->chart($report, 'users-total')['incomplete']);
     }
 
-    public function testAuthorsAmongTheActiveNeverPass100Percent(): void
+    public function testWritersAmongTheActiveNeverPass100Percent(): void
     {
         $now = strtotime('2026-12-02 12:00:00');
-        // 50 authors, 40 active users: some write without a web session.
-        $this->value('2026-12-01', Metrics::AUTHORS_MONTH, 50);
-        $this->value('2026-12-01', Metrics::ACTIVE_MONTH, 40);
+        // 7 writers, 6 active users: some write without a web session.
+        for ($user = 1; $user <= 7; $user++) {
+            Yii::$app->db->createCommand()->insert('comment', ['content_id' => 1, 'message' => 'x', 'created_at' => '2026-12-01 10:00:00', 'created_by' => $user])->execute();
+        }
+        $this->value('2026-12-01', Metrics::ACTIVE_MONTH, 6);
 
         $tab = (new Report('30d', $this->module(), $now))->tab(Report::TAB_ENGAGEMENT);
 
-        $this->assertSame(100, $tab['kpis'][1]['value']);
+        $this->assertSame([7, 100], array_column(array_slice($tab['kpis'], 0, 2), 'value'));
         $this->assertSame('percent', $tab['kpis'][1]['unit']);
     }
 
@@ -134,7 +136,7 @@ class ReportTest extends InsightsTestCase
         $this->fail('No chart ' . $id);
     }
 
-    public function testStickinessIsOfTheLastCompleteDayInEveryPeriod(): void
+    public function testStickinessIsTheAverageOfTheDaysInEveryPeriod(): void
     {
         // A Monday: the week and today have no value yet.
         $now = strtotime('2026-12-07 12:00:00');
@@ -145,12 +147,13 @@ class ReportTest extends InsightsTestCase
 
         foreach (['30d', '90d', '1y', 'all'] as $range) {
             $tab = (new Report($range, $this->module(), $now))->tab(Report::TAB_USERS);
-            $this->assertSame(25, $tab['kpis'][4]['value'], $range);
+            // 15 a day out of 40: not the Sunday alone (25).
+            $this->assertSame(38, array_column($tab['kpis'], 'value', 'label')['Stickiness'], $range);
         }
 
         // Recorded too long ago: no figure instead of an old one.
         $tab = (new Report('30d', $this->module(), strtotime('2027-02-01 12:00:00')))->tab(Report::TAB_USERS);
-        $this->assertNull($tab['kpis'][4]['value']);
+        $this->assertNull(array_column($tab['kpis'], 'value', 'label')['Stickiness']);
     }
 
     public function testTheChangeOfATotalIsWhatWasAddedInThePeriod(): void
@@ -173,9 +176,9 @@ class ReportTest extends InsightsTestCase
                 $this->assertSame($total, $kpis[1]['value']);
             }
         }
-        // The period before has as many days, all complete.
+        // Against as many days: 29 complete ones, and the 29 before them.
         $hint = (new Report('30d', $this->module(), $now))->tab(Report::TAB_USERS)['kpis'][0]['hint'];
-        $this->assertSame('+58 in the period (+60 in the previous one)', $hint);
+        $this->assertSame('+58 in the period (+58 in the previous one)', $hint);
 
         // Today counts in the total, not in the change nor in the new users.
         $this->value('2026-12-02', Metrics::USERS_TOTAL, $total + 5);
@@ -224,12 +227,13 @@ class ReportTest extends InsightsTestCase
         $day = date('Y-m-d', strtotime('-1 day'));
         \humhub\modules\communityInsights\services\DailyStore::put($day, [Metrics::USERS_NEW => ['' => 2], Metrics::USERS_TOTAL => ['' => 5]]);
         \Yii::$app->getModule('community-insights')->settings->set('firstDay', $day);
+        $this->module()->settings->set('lastCompletedDay', $day);
 
         $data = (new Report($today . '_' . $today))->tab(Report::TAB_USERS);
         $kpis = array_column($data['kpis'], null, 'label');
         $this->assertNull($kpis['New users']['value']);
         $this->assertSame(5, $kpis['Users']['value']);
-        $this->assertStringStartsWith('Today is counted', $data['noData']);
+        $this->assertStringStartsWith('A day is counted by the first daily run', $data['noData']);
         $this->assertContains($data['noData'], $data['periodNotes']);
 
         // Yesterday has ended, and a past period without data says so.

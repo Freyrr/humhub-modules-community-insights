@@ -47,6 +47,8 @@ class HumHubContractTest extends InsightsTestCase
         'like' => ['id' => self::INT, 'content_id' => self::INT, 'content_addon_record_id' => self::INT, 'created_at' => self::DATE_TIME,
             'created_by' => self::INT],
         'file' => ['id' => self::INT, 'file_name' => self::TEXT, 'mime_type' => self::TEXT, 'size' => self::ANY, 'created_at' => self::DATE_TIME],
+        'group' => ['id' => self::INT, 'name' => self::TEXT],
+        'group_user' => ['user_id' => self::INT, 'group_id' => self::INT],
         'user_friendship' => ['user_id' => self::INT, 'friend_user_id' => self::INT, 'created_at' => self::DATE_TIME],
     ];
 
@@ -77,6 +79,8 @@ class HumHubContractTest extends InsightsTestCase
         \humhub\modules\content\components\ContentContainerController::class => ['forbidden'],
         \humhub\modules\queue\LongRunningActiveJob::class => ['run'],
         \humhub\modules\space\widgets\HeaderControlsMenu::class => ['EVENT_INIT', 'addEntry'],
+        \humhub\modules\space\widgets\Menu::class => ['EVENT_INIT', 'addEntry'],
+        \humhub\modules\content\models\Content::class => ['canView', 'getModel', 'getContentDescription', 'getContentName', 'getContainer', 'getUrl'],
         \humhub\modules\ui\menu\MenuLink::class => [],
         \humhub\modules\user\components\PermissionManager::class => ['can'],
         \humhub\widgets\form\ActiveForm::class => [],

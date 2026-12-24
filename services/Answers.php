@@ -49,40 +49,71 @@ class Answers
      */
     public function compute(): array
     {
-        $rows = ReadCache::get(['community-insights.answers', $this->series->from, $this->lastDay()], fn(): array => $this->read());
-
         $last = $this->lastDay();
-        $buckets = $this->series->buckets();
+        [$counts, $minutes] = ReadCache::get(['community-insights.answers-by-period', $this->series->range, $this->series->from, $last],
+            fn(): array => [$this->perPeriod(), $this->minutes()]);
+
         $periods = [];
         foreach ([self::COMMENT, self::LIKE, self::NONE] as $kind) {
-            $periods[$kind] = array_map(static fn(array $bucket) => $bucket['end'] <= $last ? 0 : null, $buckets);
+            $periods[$kind] = array_map(static fn(array $bucket) => $bucket['end'] <= $last ? $counts[$kind][$bucket['start']] ?? 0 : null, $this->series->buckets());
         }
-        $total = 0;
-        $answered = 0;
-        $minutes = [];
-        $i = 0;
-        // Both in order of day.
-        foreach ($rows as [$day, $kind, $minute, $n]) {
-            while (isset($buckets[$i]) && $buckets[$i]['end'] < $day) {
-                $i++;
-            }
-            if (isset($periods[$kind][$i])) {
-                $periods[$kind][$i] += $n;
-            }
-            $total += $n;
-            if ($kind !== self::NONE) {
-                $answered += $n;
-                $minutes[$minute] = ($minutes[$minute] ?? 0) + $n;
-            }
-        }
+        $sums = array_map('array_sum', $counts);
+        $total = array_sum($sums);
 
-        return ['total' => $total, 'answered' => $answered, 'minutes' => self::median($minutes), 'periods' => $periods];
+        return ['total' => $total, 'answered' => $total - ($sums[self::NONE] ?? 0), 'minutes' => self::median($minutes), 'periods' => $periods];
     }
 
     /**
-     * @return array<int, array{0: string, 1: string, 2: int, 3: int}> day, kind, minutes to the first answer, content; by day
+     * Grouped by the database per period of the chart: a few rows, however
+     * much content there is.
+     *
+     * @return array<string, array<string, int>> kind => first day of the period => content
      */
-    private function read(): array
+    private function perPeriod(): array
+    {
+        $rows = (new Query())
+            ->select([
+                'day',
+                'kind' => new Expression("CASE WHEN commented IS NOT NULL THEN 'comment' WHEN liked IS NOT NULL THEN 'like' ELSE 'none' END"),
+                'n' => new Expression('COUNT(*)'),
+            ])
+            ->from(['t' => $this->firstAnswers()])
+            ->groupBy(['day', 'kind'])
+            ->all();
+        $counts = [];
+        foreach ($rows as $row) {
+            $counts[$row['kind']][$this->series->periodStart((string)$row['day'])] = (int)$row['n'];
+        }
+
+        return $counts;
+    }
+
+    /**
+     * For the median of the whole period: at most one row per minute of DAYS
+     * days (about 10,000), whatever the period and the content.
+     *
+     * @return array<int, int> minutes to the first answer => content
+     */
+    private function minutes(): array
+    {
+        $rows = (new Query())
+            ->select([
+                'minutes' => new Expression('TIMESTAMPDIFF(MINUTE, created, LEAST(COALESCE(commented, liked), COALESCE(liked, commented)))'),
+                'n' => new Expression('COUNT(*)'),
+            ])
+            ->from(['t' => $this->firstAnswers()])
+            ->where('commented IS NOT NULL OR liked IS NOT NULL')
+            ->groupBy(['minutes'])
+            ->all();
+
+        return array_map('intval', array_column($rows, 'n', 'minutes'));
+    }
+
+    /**
+     * Each content with the first day of its period, and its first comment
+     * and like of another user.
+     */
+    private function firstAnswers(): Query
     {
         $first = static fn(string $table) => (new Query())
             ->select('MIN(a.created_at)')
@@ -91,9 +122,10 @@ class Answers
             ->andWhere(new Expression('a.created_at < c.created_at + INTERVAL ' . self::DAYS . ' DAY'))
             // The author does not answer to themself.
             ->andWhere('c.created_by IS NULL OR a.created_by <> c.created_by');
-        $content = (new Query())
+
+        return (new Query())
             ->select([
-                'day' => new Expression('DATE(c.created_at)'),
+                'day' => $this->series->periodOf('c.created_at'),
                 'created' => 'c.created_at',
                 'commented' => $first('comment'),
                 // A like on a comment is not an answer to the content.
@@ -103,19 +135,6 @@ class Answers
             ->where(['c.state' => Content::STATE_PUBLISHED])
             ->andWhere(['>=', 'c.created_at', $this->series->from])
             ->andWhere(['<', 'c.created_at', date('Y-m-d', strtotime($this->lastDay() . ' +1 day'))]);
-        $rows = (new Query())
-            ->select([
-                'day',
-                'kind' => new Expression("CASE WHEN commented IS NOT NULL THEN 'comment' WHEN liked IS NOT NULL THEN 'like' ELSE 'none' END"),
-                'minutes' => new Expression('TIMESTAMPDIFF(MINUTE, created, LEAST(COALESCE(commented, liked), COALESCE(liked, commented)))'),
-                'n' => new Expression('COUNT(*)'),
-            ])
-            ->from(['t' => $content])
-            ->groupBy(['day', 'kind', 'minutes'])
-            ->orderBy(['day' => SORT_ASC])
-            ->all();
-
-        return array_map(static fn(array $row) => [(string)$row['day'], (string)$row['kind'], (int)$row['minutes'], (int)$row['n']], $rows);
     }
 
     /**

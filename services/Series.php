@@ -8,6 +8,7 @@ namespace humhub\modules\communityInsights\services;
 
 use humhub\modules\communityInsights\models\DailyValue;
 use Yii;
+use yii\db\Expression;
 use yii\db\Query;
 
 /**
@@ -54,8 +55,15 @@ class Series
     public readonly string $step;
     public readonly string $from;
     public readonly string $to;
-    /** Last day of the period whose flows and activity are complete: yesterday, or the end of a period of the past. */
+    /**
+     * Last day of the period whose recorded flows and activity are complete:
+     * yesterday, or the day before until the daily run has counted yesterday,
+     * or the end of a period of the past. The days after it have no value yet:
+     * a gap, and not 0.
+     */
     public readonly string $lastComplete;
+    /** Last day of the period that has ended, for what is read from the tables of HumHub. */
+    public readonly string $lastEnded;
     /** The current day, whatever the period: for the figures that do not depend on it. */
     public readonly string $today;
     public readonly string $yesterday;
@@ -91,7 +99,8 @@ class Series
         $this->today = date('Y-m-d', $now);
         $this->yesterday = date('Y-m-d', strtotime($this->today . ' -1 day'));
         $this->to = $custom[1] ?? $this->today;
-        $this->lastComplete = min($this->to, $this->yesterday);
+        $this->lastEnded = min($this->to, $this->yesterday);
+        $this->lastComplete = min($this->lastEnded, $this->lastRecorded());
         $this->from = $custom[0] ?? match ($this->range) {
             self::RANGE_90D => date('Y-m-d', strtotime($this->to . ' -89 days')),
             // From a Monday: a first week cut short would look like a drop.
@@ -208,7 +217,7 @@ class Series
 
         return $this->isStarted()
             ? Yii::t('CommunityInsightsModule.base', 'No data for this period.')
-            : Yii::t('CommunityInsightsModule.base', 'Today is counted when it has ended: the new users, content and the like of this period are not there yet.');
+            : Yii::t('CommunityInsightsModule.base', 'A day is counted by the first daily run after it has ended: the new users, content and the like of this period are not there yet.');
     }
 
     /**
@@ -286,6 +295,28 @@ class Series
     public function buckets(): array
     {
         return $this->buckets;
+    }
+
+    /**
+     * The first day of the period of a date, in SQL, to count per period in
+     * the database: weeks from Monday. See periodStart().
+     */
+    public function periodOf(string $column): Expression
+    {
+        return new Expression(match ($this->step) {
+            self::STEP_WEEK => "DATE($column) - INTERVAL WEEKDAY($column) DAY",
+            self::STEP_MONTH => "DATE($column) - INTERVAL (DAYOFMONTH($column) - 1) DAY",
+            default => "DATE($column)",
+        });
+    }
+
+    /**
+     * The key in keys() of a day of periodOf(): the first period of a custom
+     * one starts on the day chosen, not on the Monday or the 1st before it.
+     */
+    public function periodStart(string $day): string
+    {
+        return max($day, $this->buckets[0]['start']);
     }
 
     /**
@@ -421,13 +452,80 @@ class Series
     }
 
     /**
-     * The values of several metrics on the last complete day that has all of
-     * them, in the last 30 days of the period; null when there is none.
+     * The last day counted by the daily run (setting "lastCompletedDay").
+     * Before the first one nothing after the installation is; without any
+     * trace of a run (only a rebuilt history) up to yesterday.
+     */
+    private function lastRecorded(): string
+    {
+        $day = Yii::$app->getModule('community-insights')?->settings->get('lastCompletedDay');
+        if (is_string($day) && $day !== '') {
+            return $day;
+        }
+
+        return $this->firstMeasuredDay() === $this->yesterday ? date('Y-m-d', strtotime($this->yesterday . ' -1 day')) : $this->yesterday;
+    }
+
+    /**
+     * The days that have ended and are not counted yet: until the daily run,
+     * yesterday.
+     */
+    public function pendingNote(): ?string
+    {
+        if ($this->lastComplete === $this->lastEnded || $this->firstMeasuredDay() === null || !$this->isStarted()) {
+            return null;
+        }
+
+        return Yii::t('CommunityInsightsModule.base', 'The daily figures are counted up to {date}: the next daily run adds the days after it.',
+            ['date' => Yii::$app->formatter->asDate($this->lastComplete, 'medium')]);
+    }
+
+    /**
+     * The total of a flow over the same number of days just before the
+     * period, up to the last complete day; null when the metric starts later
+     * or the period has no before. Like totalAt(), nothing is missing before
+     * the first day of a rebuilt history: nothing existed yet.
+     */
+    public function totalBefore(string $metric): ?int
+    {
+        if ($this->range === self::RANGE_ALL || !$this->isStarted()) {
+            return null;
+        }
+        $from = $this->daysBefore($this->lastComplete)[0];
+        $first = $this->firstDayOf($metric);
+        if ($first === null || $first >= $this->from || ($first > $from && $this->totalAt($metric, date('Y-m-d', strtotime($first . ' -1 day'))) !== 0)) {
+            return null;
+        }
+
+        return (int)(new Query())->from(DailyValue::tableName())
+            ->where(['metric' => $metric])
+            ->andWhere(['>=', 'day', $from])
+            ->andWhere(['<', 'day', $this->from])
+            ->sum('value');
+    }
+
+    /**
+     * The days just before the period, as many as the ones from its start to
+     * the day given.
+     *
+     * @return array{0: string, 1: string} first and last
+     */
+    public function daysBefore(string $last): array
+    {
+        $days = (int)(new \DateTimeImmutable($this->from))->diff(new \DateTimeImmutable($last))->days + 1;
+
+        return [date('Y-m-d', strtotime($this->from . ' -' . $days . ' days')), date('Y-m-d', strtotime($this->from . ' -1 day'))];
+    }
+
+    /**
+     * The averages of several metrics over the complete days that have all of
+     * them, in the last 30 days of the period; null when there is none. One
+     * day alone would tell its weekday more than the community.
      *
      * @param string[] $metrics metrics without dimensions
-     * @return array<string, int>|null metric => value
+     * @return array<string, float>|null metric => average
      */
-    public function lastDayWith(array $metrics): ?array
+    public function averages(array $metrics): ?array
     {
         $rows = (new Query())
             ->select(['day', 'metric', 'value'])
@@ -442,12 +540,17 @@ class Series
                 continue;
             }
             $byDay[$row['day']][$row['metric']] = (int)$row['value'];
-            if (count($byDay[$row['day']]) === count($metrics)) {
-                return $byDay[$row['day']];
-            }
+        }
+        $byDay = array_filter($byDay, static fn(array $values) => count($values) === count($metrics));
+        if ($byDay === []) {
+            return null;
+        }
+        $averages = [];
+        foreach ($metrics as $metric) {
+            $averages[$metric] = array_sum(array_column($byDay, $metric)) / count($byDay);
         }
 
-        return null;
+        return $averages;
     }
 
     /**

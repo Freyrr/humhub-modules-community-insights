@@ -9,6 +9,7 @@ use humhub\modules\admin\widgets\AdminMenu;
 use humhub\modules\communityInsights\Events;
 use humhub\modules\communityInsights\Module;
 use humhub\modules\space\widgets\HeaderControlsMenu;
+use humhub\modules\space\widgets\Menu;
 use yii\base\Controller;
 
 return [
@@ -31,6 +32,11 @@ return [
             'class' => HeaderControlsMenu::class,
             'event' => HeaderControlsMenu::EVENT_INIT,
             'callback' => [Events::class, 'onSpaceHeaderControlsInit'],
+        ],
+        [
+            'class' => Menu::class,
+            'event' => Menu::EVENT_INIT,
+            'callback' => [Events::class, 'onSpaceMenuInit'],
         ],
         [
             // "cron/run" runs every minute: a sample of the users online is

@@ -34,8 +34,12 @@ class Report
     public const TAB_SPACES = 'spaces';
     public const TAB_ENGAGEMENT = 'engagement';
     public const TAB_INTERACTIONS = 'interactions';
-    public const TABS = [self::TAB_OVERVIEW, self::TAB_ENGAGEMENT, self::TAB_USERS, self::TAB_ONLINE, self::TAB_CONTENT, self::TAB_INTERACTIONS,
+    public const TAB_GROUPS = 'groups';
+    public const TABS = [self::TAB_OVERVIEW, self::TAB_ENGAGEMENT, self::TAB_USERS, self::TAB_GROUPS, self::TAB_ONLINE, self::TAB_CONTENT, self::TAB_INTERACTIONS,
         self::TAB_FILES, self::TAB_SPACES];
+
+    /** Of fewer users or content than this no percentage is told: "100%" of one user says nothing. */
+    public const MIN_FOR_SHARE = 5;
 
     public readonly Series $series;
     private Module $module;
@@ -46,8 +50,10 @@ class Report
     /**
      * @param bool $allSpaces list the private spaces too, whoever asks (for
      *  the console); otherwise only the spaces the current user can see
+     * @param int|null $group the tab "Groups" for the members of this group (see People::groups())
      */
-    public function __construct(string $range = Series::RANGE_30D, ?Module $module = null, ?int $now = null, private readonly bool $allSpaces = false)
+    public function __construct(string $range = Series::RANGE_30D, ?Module $module = null, ?int $now = null, private readonly bool $allSpaces = false,
+        private readonly ?int $group = null)
     {
         $this->module = $module ?? Yii::$app->getModule('community-insights');
         $this->now = $now;
@@ -60,6 +66,7 @@ class Report
             self::TAB_OVERVIEW => Yii::t('CommunityInsightsModule.base', 'Overview'),
             self::TAB_ENGAGEMENT => Yii::t('CommunityInsightsModule.base', 'Engagement'),
             self::TAB_USERS => Yii::t('CommunityInsightsModule.base', 'Users'),
+            self::TAB_GROUPS => Yii::t('CommunityInsightsModule.base', 'Groups'),
             self::TAB_ONLINE => Yii::t('CommunityInsightsModule.base', 'Online'),
             self::TAB_CONTENT => Yii::t('CommunityInsightsModule.base', 'Content'),
             self::TAB_INTERACTIONS => Yii::t('CommunityInsightsModule.base', 'Interactions'),
@@ -75,6 +82,7 @@ class Report
     {
         $data = match ($tab) {
             self::TAB_USERS => $this->users(),
+            self::TAB_GROUPS => $this->groups(),
             self::TAB_ONLINE => $this->online(),
             self::TAB_CONTENT => $this->content(),
             self::TAB_FILES => $this->files(),
@@ -86,9 +94,13 @@ class Report
         // Where the measured values start: everything before is either
         // rebuilt (marked) or absent, depending on the figure.
         $data['periodNotes'] = $this->series->notes();
+        // The groups are read from the tables of HumHub, up to yesterday.
+        if ($tab !== self::TAB_GROUPS && $this->series->pendingNote() !== null) {
+            $data['periodNotes'][] = $this->series->pendingNote();
+        }
         // Before anything is recorded the reason is another one.
         $data['noData'] = $this->series->firstMeasuredDay() === null ? null : $this->series->noData();
-        $data['recordingSince'] = $this->series->firstMeasuredDay();
+        $data['recordingSince'] = $tab === self::TAB_GROUPS ? null : $this->series->firstMeasuredDay();
 
         return $data;
     }
@@ -100,9 +112,8 @@ class Report
 
         return [
             'kpis' => [
-                $this->kpi(Metrics::label(Metrics::USERS_TOTAL), $s->latest(Metrics::USERS_TOTAL), $this->change(Metrics::USERS_TOTAL)),
-                $this->kpi(Yii::t('CommunityInsightsModule.base', 'Online now'), $now['users'],
-                    Yii::t('CommunityInsightsModule.base', '{count} active in the last {minutes} minutes', ['count' => $now['active_users'] ?? '–', 'minutes' => $this->module->getActiveMinutes()])),
+                $this->usersKpi(),
+                $this->activeNowKpi($now),
                 $this->kpi(Metrics::label(Metrics::ACTIVE_MONTH), $s->latest(Metrics::ACTIVE_MONTH), null, Metrics::UNIT_COUNT, Metrics::ACTIVE_MONTH),
                 $this->kpi(Metrics::label(Metrics::SPACES_TOTAL), $s->latest(Metrics::SPACES_TOTAL), $this->change(Metrics::SPACES_TOTAL)),
                 $this->kpi(Metrics::label(Metrics::CONTENT_TOTAL), $s->latest(Metrics::CONTENT_TOTAL), $this->change(Metrics::CONTENT_TOTAL)),
@@ -128,11 +139,11 @@ class Report
     {
         $s = $this->series;
         $status = $s->get(Metrics::USERS_STATUS, array_values(Metrics::USER_STATUSES));
-        // Of the last day with both: today has no value yet, and the last
-        // point of a week or a month is an average.
-        $active = $s->lastDayWith([Metrics::ACTIVE_DAY, Metrics::ACTIVE_MONTH]);
+        // The average of the days: a Sunday and a Monday say very different things.
+        $active = $s->averages([Metrics::ACTIVE_DAY, Metrics::ACTIVE_MONTH]);
         $dau = $active[Metrics::ACTIVE_DAY] ?? null;
         $mau = $active[Metrics::ACTIVE_MONTH] ?? null;
+        $activation = $this->activation(new People($s));
         $rows = [];
         foreach ($status as $dimension => $one) {
             $values = $one['values'];
@@ -141,21 +152,24 @@ class Report
 
         return [
             'kpis' => [
-                $this->kpi(Metrics::label(Metrics::USERS_TOTAL), $s->latest(Metrics::USERS_TOTAL), $this->change(Metrics::USERS_TOTAL)),
-                $this->kpi(Metrics::label(Metrics::USERS_NEW), $s->total(Metrics::USERS_NEW), $s->label()),
+                $this->usersKpi(),
+                $this->flow(Metrics::USERS_NEW),
+                ...$activation['kpis'],
                 $this->kpi(Metrics::dimensionLabel(Metrics::USERS_STATUS, 'need_approval'), $s->latest(Metrics::USERS_STATUS, ['need_approval'])),
                 $this->kpi(Metrics::label(Metrics::USERS_NEVER_LOGGED_IN), $s->latest(Metrics::USERS_NEVER_LOGGED_IN),
                     Yii::t('CommunityInsightsModule.base', 'Only enabled accounts are counted')),
                 $this->kpi(Yii::t('CommunityInsightsModule.base', 'Stickiness'), $dau !== null && $mau ? (int)round($dau / $mau * 100) : null,
-                    Yii::t('CommunityInsightsModule.base', 'How many of the monthly active users come back every day'), 'percent', Metrics::ACTIVE_MONTH),
+                    Yii::t('CommunityInsightsModule.base', 'Of the monthly active users, how many come on an average day'), 'percent', Metrics::ACTIVE_MONTH),
             ],
             'charts' => [
                 $this->chart('users-total', Metrics::label(Metrics::USERS_TOTAL), 'line', [$this->one(Metrics::USERS_TOTAL)]),
                 $this->chart('users-new', Metrics::label(Metrics::USERS_NEW), 'column', [$this->one(Metrics::USERS_NEW)]),
+                ...$activation['charts'],
                 $this->activeUsersChart(),
                 $this->profileChart('users-language', Metrics::USERS_LANGUAGE),
                 $this->profileChart('users-timezone', Metrics::USERS_TIMEZONE),
             ],
+            'alerts' => $activation['alerts'],
             'tables' => [
                 $this->table('users-status', Metrics::label(Metrics::USERS_STATUS),
                     [Yii::t('CommunityInsightsModule.base', 'Status'), Yii::t('CommunityInsightsModule.base', 'Users')], ['text', 'count'], $rows),
@@ -166,19 +180,20 @@ class Report
     }
 
     /**
-     * Who writes, not only who reads: authors, concentration, reactivations,
+     * Who writes, not only who reads: writers, concentration, reactivations,
      * spaces alive, the cohorts and the hours of publication.
      */
     private function engagement(): array
     {
         $s = $this->series;
-        $authorsMonth = $s->latest(Metrics::AUTHORS_MONTH);
+        $participation = $this->participation(new People($s));
+        $writers = $participation['wrote'];
         $activeMonth = $s->latest(Metrics::ACTIVE_MONTH);
-        // Authors are read from the content tables, active users from the
+        // Writers are read from the content tables, active users from the
         // sessions: someone who writes without a session (REST API, e-mail)
-        // is an author but not an active user. A share above 100% would only
+        // is a writer but not an active user. A share above 100% would only
         // confuse: it is capped.
-        $ratio = $authorsMonth !== null && $activeMonth ? min(100, (int)round($authorsMonth / $activeMonth * 100)) : null;
+        $ratio = $writers !== null && $activeMonth >= self::MIN_FOR_SHARE ? min(100, (int)round($writers / $activeMonth * 100)) : null;
 
         // The cohorts: size and share still active, most recent first.
         $sizes = $s->get(Metrics::COHORT_SIZE);
@@ -188,7 +203,7 @@ class Report
             $size = $this->last($one['values']);
             $active = $this->last($actives[$cohort]['values'] ?? []);
             if ($size !== null && $size > 0) {
-                $rows[] = [$cohort, $size, $active];
+                $rows[] = [$cohort, $size, $size >= self::MIN_FOR_SHARE ? $active : null];
             }
         }
         usort($rows, static fn(array $a, array $b) => strcmp((string)$b[0], (string)$a[0]));
@@ -198,6 +213,7 @@ class Report
             Yii::t('CommunityInsightsModule.base', 'Users'),
             Yii::t('CommunityInsightsModule.base', 'Active in the last 30 days (%)'),
         ], ['text', 'count', 'count'], $rows);
+        $cohorts['note'] = self::smallCohortsNote();
         $cohorts['waiting'] = array_filter(array_column($rows, 2), 'is_int') === [] ? $this->waiting(Metrics::COHORT_ACTIVE) : null;
 
         $heatmap = (new Engagement())->publishingHeatmap(90);
@@ -205,10 +221,9 @@ class Report
 
         return [
             'kpis' => [
-                $this->kpi(Metrics::label(Metrics::AUTHORS_MONTH), $authorsMonth,
-                    Yii::t('CommunityInsightsModule.base', 'Users who wrote or reacted in the last 30 days')),
-                $this->kpi(Yii::t('CommunityInsightsModule.base', 'Authors among the active'), $ratio,
-                    Yii::t('CommunityInsightsModule.base', 'Share of the monthly active users who write or react, in percent'), 'percent', Metrics::ACTIVE_MONTH),
+                ...$participation['kpis'],
+                $this->kpi(Yii::t('CommunityInsightsModule.base', 'Writers among the active'), $ratio,
+                    Yii::t('CommunityInsightsModule.base', 'Share of the monthly active users who write content or comments'), 'percent', Metrics::ACTIVE_MONTH),
                 $this->kpi(Metrics::label(Metrics::AUTHORS_CONCENTRATION), $s->latest(Metrics::AUTHORS_CONCENTRATION),
                     Yii::t('CommunityInsightsModule.base', 'Share of the last 30 days written by the 10 most active authors'), 'percent'),
                 $this->kpi(Metrics::label(Metrics::SPACES_ACTIVE), $s->latest(Metrics::SPACES_ACTIVE),
@@ -219,7 +234,8 @@ class Report
                     $s->label(), Metrics::UNIT_COUNT, Metrics::USERS_REACTIVATED),
             ],
             'charts' => [
-                $this->chart('authors', Yii::t('CommunityInsightsModule.base', 'Authors'), 'line', [
+                ...$participation['charts'],
+                $this->chart('authors', Yii::t('CommunityInsightsModule.base', 'Participants'), 'line', [
                     $this->one(Metrics::AUTHORS_DAY), $this->one(Metrics::AUTHORS_WEEK), $this->one(Metrics::AUTHORS_MONTH),
                 ]),
                 $this->chart('concentration', Yii::t('CommunityInsightsModule.base', 'Concentration of the contributions'), 'line', [
@@ -236,6 +252,7 @@ class Report
                 $cohorts,
                 $this->cohortTriangle(),
             ],
+            'alerts' => $participation['alerts'],
             'heatmap' => [
                 'title' => Yii::t('CommunityInsightsModule.base', 'When the community writes'),
                 'sheet' => Yii::t('CommunityInsightsModule.base', 'Publishing'),
@@ -266,15 +283,17 @@ class Report
     private function cohortTriangle(): array
     {
         $cohorts = (new Query())
-            ->select(['cohort' => "DATE_FORMAT(created_at, '%Y-%m')"])
-            ->distinct()
+            ->select(['cohort' => "DATE_FORMAT(created_at, '%Y-%m')", 'n' => 'COUNT(*)'])
+            ->groupBy(['cohort'])
             ->from('user')
             ->where(['!=', 'status', \humhub\modules\user\models\User::STATUS_SOFT_DELETED])
             ->andWhere(['IS NOT', 'created_at', null])
             ->orderBy(['cohort' => SORT_DESC])
             ->limit(12)
-            ->column();
-        $byCohort = array_fill_keys(array_map('strval', $cohorts), []);
+            ->all();
+        $sizes = array_column($cohorts, 'n', 'cohort');
+        $cohorts = array_map('strval', array_keys($sizes));
+        $byCohort = array_fill_keys($cohorts, []);
         if ($cohorts !== []) {
             $rows = (new Query())
                 ->select(['day', 'dimension', 'value'])
@@ -304,16 +323,16 @@ class Report
                 // The share at the end of the m-th month after the registration.
                 $month = date('Y-m', strtotime($cohort . '-01 +' . $m . ' months'));
                 $endOfMonth = date('Y-m-t', strtotime($month . '-01'));
-                $row[] = $endOfMonth > $this->series->yesterday ? null : ($values[$month] ?? null);
+                $row[] = $endOfMonth > $this->series->yesterday || $sizes[$cohort] < self::MIN_FOR_SHARE ? null : ($values[$month] ?? null);
             }
-            $measured = $measured || array_filter($row, 'is_int') !== [];
+            $measured = $measured || $values !== [];
             $tableRows[] = $row;
         }
 
         return [
             'id' => 'cohorts-triangle',
             'title' => Yii::t('CommunityInsightsModule.base', 'Retention of the cohorts'),
-            'note' => Yii::t('CommunityInsightsModule.base', 'Share of the cohort active in the 30 days up to the end of each month after the registration (+0 is the month of the registration itself), in percent. The empty cells are the months before the start of the recording or not ended yet: the activity of a day cannot be rebuilt. The most recent 12 cohorts.'),
+            'note' => Yii::t('CommunityInsightsModule.base', 'Share of the cohort active in the 30 days up to the end of each month after the registration (+0 is the month of the registration itself), in percent. The empty cells are the months before the start of the recording or not ended yet: the activity of a day cannot be rebuilt. The most recent 12 cohorts.') . ' ' . self::smallCohortsNote(),
             'waiting' => $measured ? null : $this->waiting(Metrics::COHORT_ACTIVE, true),
             'columns' => $columns,
             'formats' => array_merge(['text'], array_fill(0, count($months), 'percent')),
@@ -334,10 +353,9 @@ class Report
 
         return [
             'kpis' => [
+                $this->activeNowKpi($now),
                 $this->kpi(Yii::t('CommunityInsightsModule.base', 'Online now'), $now['users'],
-                    Yii::t('CommunityInsightsModule.base', 'Signed-in users whose session has not ended')),
-                $this->kpi(Yii::t('CommunityInsightsModule.base', 'Active now'), $now['active_users'],
-                    Yii::t('CommunityInsightsModule.base', 'A request in the last {minutes} minutes', ['minutes' => $this->module->getActiveMinutes()])),
+                    Yii::t('CommunityInsightsModule.base', 'Users whose session has not ended: they may have left hours ago')),
                 $this->kpi(Yii::t('CommunityInsightsModule.base', 'Guests now'), $now['guests'],
                     Yii::t('CommunityInsightsModule.base', 'Visitors not signed in, search engines and bots included')),
                 $this->kpi(Yii::t('CommunityInsightsModule.base', 'Peak in the period'), $peak === [] ? null : max($peak), $s->label()),
@@ -526,9 +544,9 @@ class Report
             'alerts' => $answers['alerts'],
             'kpis' => [
                 $this->kpi(Metrics::label(Metrics::CONTENT_TOTAL), $s->latest(Metrics::CONTENT_TOTAL), $this->change(Metrics::CONTENT_TOTAL)),
-                $this->kpi(Metrics::label(Metrics::CONTENT_NEW), $s->total(Metrics::CONTENT_NEW), $s->label()),
-                $this->kpi(Metrics::label(Metrics::COMMENTS_NEW), $s->total(Metrics::COMMENTS_NEW), $s->label()),
-                $this->kpi(Metrics::label(Metrics::LIKES_NEW), $s->total(Metrics::LIKES_NEW), $s->label()),
+                $this->flow(Metrics::CONTENT_NEW),
+                $this->flow(Metrics::COMMENTS_NEW),
+                $this->flow(Metrics::LIKES_NEW),
                 ...$answers['kpis'],
             ],
             'charts' => [
@@ -583,11 +601,12 @@ class Report
         $chart['empty'] = Yii::t('CommunityInsightsModule.base', 'No content of this period can be counted yet: it needs {days} days to be answered.', ['days' => Answers::DAYS]);
 
         $none = $answers['total'] > 0 ? null : $chart['empty'];
+        [$share, $few] = self::share($answers['answered'], $answers['total']);
 
         return [
             'kpis' => [
-                $this->kpi(Yii::t('CommunityInsightsModule.base', 'Content with an answer'), $answers['total'] > 0 ? (int)round($answers['answered'] / $answers['total'] * 100) : null,
-                    $none ?? Yii::t('CommunityInsightsModule.base', 'A comment or a like of another user within {days} days', ['days' => Answers::DAYS]), 'percent'),
+                $this->kpi(Yii::t('CommunityInsightsModule.base', 'Content with an answer'), $share,
+                    $none ?? $few ?? Yii::t('CommunityInsightsModule.base', 'A comment or a like of another user within {days} days', ['days' => Answers::DAYS]), 'percent'),
                 $this->kpi(Yii::t('CommunityInsightsModule.base', 'Time to the first answer'), $answers['minutes'],
                     $none ?? Yii::t('CommunityInsightsModule.base', 'The median: half of the answers came earlier'), 'minutes'),
             ],
@@ -613,12 +632,11 @@ class Report
     {
         $s = $this->series;
         $interactions = new Interactions($this->module);
-        $period = $s->label();
         $kpis = [];
         $charts = [];
         if ($interactions->isActive(Interactions::SOURCE_MESSAGES)) {
-            $kpis[] = $this->kpi(Metrics::label(Metrics::MESSAGES_NEW), $s->total(Metrics::MESSAGES_NEW), $period);
-            $kpis[] = $this->kpi(Metrics::label(Metrics::MESSAGES_CONVERSATIONS), $s->total(Metrics::MESSAGES_CONVERSATIONS), $period);
+            $kpis[] = $this->flow(Metrics::MESSAGES_NEW);
+            $kpis[] = $this->flow(Metrics::MESSAGES_CONVERSATIONS);
             $charts[] = $this->chart('messages', Interactions::label(Interactions::SOURCE_MESSAGES), 'line', [
                 $this->one(Metrics::MESSAGES_NEW), $this->one(Metrics::MESSAGES_CONVERSATIONS),
             ]);
@@ -629,7 +647,7 @@ class Report
             $charts[] = $senders;
         }
         if ($interactions->isActive(Interactions::SOURCE_REPORTS)) {
-            $kpis[] = $this->kpi(Metrics::label(Metrics::REPORTS_NEW), $s->total(Metrics::REPORTS_NEW), $period);
+            $kpis[] = $this->flow(Metrics::REPORTS_NEW);
             $kpis[] = $this->kpi(Metrics::label(Metrics::REPORTS_OPEN), $s->latest(Metrics::REPORTS_OPEN),
                 Yii::t('CommunityInsightsModule.base', 'Not handled yet by an administrator'));
             $reasons = array_merge(array_values(Interactions::REPORT_REASONS), ['other']);
@@ -641,7 +659,7 @@ class Report
             $charts[] = $this->chart('reports-open', Metrics::label(Metrics::REPORTS_OPEN), 'line', [$this->one(Metrics::REPORTS_OPEN)]);
         }
         if ($interactions->isActive(Interactions::SOURCE_FRIENDSHIPS)) {
-            $kpis[] = $this->kpi(Metrics::label(Metrics::FRIENDSHIPS_NEW), $s->total(Metrics::FRIENDSHIPS_NEW), $period);
+            $kpis[] = $this->flow(Metrics::FRIENDSHIPS_NEW);
             $charts[] = $this->chart('friendships', Metrics::label(Metrics::FRIENDSHIPS_NEW), 'column', [$this->one(Metrics::FRIENDSHIPS_NEW)]);
         }
 
@@ -678,8 +696,8 @@ class Report
             'kpis' => [
                 $this->kpi(Metrics::label(Metrics::FILES_COUNT), $s->latest(Metrics::FILES_COUNT), $this->change(Metrics::FILES_COUNT)),
                 $this->kpi(Metrics::label(Metrics::FILES_SIZE), $s->latest(Metrics::FILES_SIZE), $this->change(Metrics::FILES_SIZE), Metrics::UNIT_BYTES),
-                $this->kpi(Metrics::label(Metrics::FILES_NEW), $s->total(Metrics::FILES_NEW), $s->label()),
-                $this->kpi(Metrics::label(Metrics::FILES_NEW_SIZE), $s->total(Metrics::FILES_NEW_SIZE), $s->label(), Metrics::UNIT_BYTES),
+                $this->flow(Metrics::FILES_NEW),
+                $this->flow(Metrics::FILES_NEW_SIZE),
             ],
             'charts' => [
                 $this->chart('files-size', Metrics::label(Metrics::FILES_SIZE), 'line', [$this->one(Metrics::FILES_SIZE)], false, Metrics::UNIT_BYTES),
@@ -716,7 +734,7 @@ class Report
         return [
             'kpis' => [
                 $this->kpi(Metrics::label(Metrics::SPACES_TOTAL), $s->latest(Metrics::SPACES_TOTAL), $this->change(Metrics::SPACES_TOTAL)),
-                $this->kpi(Metrics::label(Metrics::SPACES_NEW), $s->total(Metrics::SPACES_NEW), $s->label()),
+                $this->flow(Metrics::SPACES_NEW),
                 $this->kpi(Metrics::dimensionLabel(Metrics::SPACES_STATUS, 'archived'), $s->latest(Metrics::SPACES_STATUS, ['archived'])),
             ],
             'charts' => [
@@ -751,10 +769,10 @@ class Report
             Metrics::label(Metrics::CONTENT_NEW),
             Metrics::label(Metrics::COMMENTS_NEW),
             Metrics::label(Metrics::LIKES_NEW),
-            Yii::t('CommunityInsightsModule.base', 'Authors'),
+            Yii::t('CommunityInsightsModule.base', 'Participants'),
         ], ['text', 'count', 'count', 'count', 'count', 'count', 'count'], $ranking['rows']);
         $table['links'] = $ranking['links'];
-        $table['note'] = Yii::t('CommunityInsightsModule.base', 'In the period, from what exists now (deleted content and members who left are not counted). Authors: users who wrote, commented or liked, each once.');
+        $table['note'] = Yii::t('CommunityInsightsModule.base', 'In the period, from what exists now (deleted content and members who left are not counted). Participants: users who wrote, commented or liked, each once.');
         if (!$this->allSpaces) {
             $table['note'] .= ' ' . Yii::t('CommunityInsightsModule.base', 'Private spaces are listed only for the users who can see them.');
         }
@@ -1116,7 +1134,7 @@ class Report
         if ($this->series->range === Series::RANGE_ALL || !$start) {
             return $inPeriod;
         }
-        $previousStart = $this->series->totalAt($metric, date('Y-m-d', strtotime($dayBefore . ' -' . $this->series->days() . ' days')));
+        $previousStart = $this->series->totalAt($metric, date('Y-m-d', strtotime($this->series->daysBefore($this->series->lastComplete)[0] . ' -1 day')));
         if ($previousStart === null) {
             return $inPeriod;
         }
@@ -1126,6 +1144,244 @@ class Report
             'change' => $formatted,
             'before' => $previous,
         ]);
+    }
+
+    /**
+     * What was created in the period, against the same number of days just
+     * before it.
+     */
+    private function flow(string $metric): array
+    {
+        $before = $this->series->totalBefore($metric);
+        $unit = Metrics::unit($metric);
+
+        return $this->kpi(Metrics::label($metric), $this->series->total($metric), $this->against($before === null ? null
+            : ($unit === Metrics::UNIT_BYTES ? Yii::$app->formatter->asShortSize($before, 1) : Yii::$app->formatter->asInteger($before))), $unit);
+    }
+
+    private function against(?string $before): string
+    {
+        return $before === null ? $this->series->label()
+            : Yii::t('CommunityInsightsModule.base', '{period} ({before} in the previous one)', ['period' => $this->series->label(), 'before' => $before]);
+    }
+
+    /**
+     * The users who can sign in; the accounts disabled or waiting for the
+     * approval are in the total under it. Before the status was recorded
+     * only the total is known.
+     */
+    private function usersKpi(): array
+    {
+        $total = $this->series->latest(Metrics::USERS_TOTAL);
+        $enabled = $this->series->latest(Metrics::USERS_STATUS, ['enabled']);
+        $change = $this->change(Metrics::USERS_TOTAL);
+        if ($enabled === null || $total === null) {
+            return $this->kpi(Metrics::label(Metrics::USERS_TOTAL), $total, $change);
+        }
+        $accounts = Yii::t('CommunityInsightsModule.base', '{total} accounts with the disabled ones and the ones waiting for approval', ['total' => Yii::$app->formatter->asInteger($total)]);
+
+        return $this->kpi(Yii::t('CommunityInsightsModule.base', 'Enabled users'), $enabled, $change === null ? $accounts : $accounts . ': ' . $change);
+    }
+
+    /**
+     * Who is really there; an open session can be hours old.
+     */
+    private function activeNowKpi(array $now): array
+    {
+        return $this->kpi(Yii::t('CommunityInsightsModule.base', 'Active now'), $now['active_users'],
+            Yii::t('CommunityInsightsModule.base', 'A request in the last {minutes} minutes; {count} with an open session', [
+                'minutes' => $this->module->getActiveMinutes(),
+                'count' => $now['users'] ?? '–',
+            ]));
+    }
+
+    /**
+     * @return array{0: int|null, 1: string|null} the percentage, or why there is none
+     */
+    private static function share(int $count, int $total): array
+    {
+        return $total >= self::MIN_FOR_SHARE
+            ? [(int)round($count / $total * 100), null]
+            : [null, Yii::t('CommunityInsightsModule.base', '{count} of {total}: too few for a percentage', ['count' => $count, 'total' => $total])];
+    }
+
+    private static function smallCohortsNote(): string
+    {
+        return Yii::t('CommunityInsightsModule.base', 'No percentage for the months with fewer than {count} registrations: one user would move it too much.', ['count' => self::MIN_FOR_SHARE]);
+    }
+
+    /**
+     * Who writes and who only likes. An error here leaves the other figures
+     * of the tab alone.
+     *
+     * @return array{kpis: array, charts: array, alerts: array, wrote: int|null}
+     */
+    private function participation(People $people): array
+    {
+        try {
+            $data = $people->participation();
+        } catch (\Throwable $e) {
+            Yii::error($e, 'community-insights');
+
+            return ['kpis' => [], 'charts' => [], 'alerts' => [self::notReadable()], 'wrote' => null];
+        }
+        $chart = $this->chart('participation', Yii::t('CommunityInsightsModule.base', 'Who writes and who only likes'), 'column', [
+            $this->fromSeries(['values' => $data['periods'][People::WROTE], 'rebuilt' => []], Yii::t('CommunityInsightsModule.base', 'Wrote content or comments'), People::WROTE, true),
+            $this->fromSeries(['values' => $data['periods'][People::REACTED], 'rebuilt' => []], Yii::t('CommunityInsightsModule.base', 'Only likes'), People::REACTED, true),
+        ], true);
+        $chart['note'] = Yii::t('CommunityInsightsModule.base', 'Each user once per day, week or month. Read from what exists now: deleted content, comments and likes are not counted.');
+
+        return [
+            'kpis' => [
+                $this->kpi(Yii::t('CommunityInsightsModule.base', 'Users who write'), $data['last'][People::WROTE],
+                    Yii::t('CommunityInsightsModule.base', 'Content or comments, in the last 30 days; {count} more only liked', ['count' => $data['last'][People::REACTED]])),
+            ],
+            'charts' => [$chart],
+            'alerts' => [],
+            'wrote' => $data['last'][People::WROTE],
+        ];
+    }
+
+    /**
+     * What the new users do in their first days. An error here leaves the
+     * other figures of the tab alone.
+     *
+     * @return array{kpis: array, charts: array, alerts: array}
+     */
+    private function activation(People $people): array
+    {
+        $days = ['days' => People::DAYS];
+        try {
+            $data = $people->activation();
+        } catch (\Throwable $e) {
+            Yii::error($e, 'community-insights');
+
+            return ['kpis' => [], 'charts' => [], 'alerts' => [self::notReadable()]];
+        }
+        $series = [];
+        foreach ([
+            People::WROTE => Yii::t('CommunityInsightsModule.base', 'Wrote content or comments'),
+            People::REACTED => Yii::t('CommunityInsightsModule.base', 'Only likes'),
+            People::NOTHING => Yii::t('CommunityInsightsModule.base', 'Nothing'),
+        ] as $kind => $label) {
+            $series[] = $this->fromSeries(['values' => $data['periods'][$kind], 'rebuilt' => []], $label, $kind);
+        }
+        $chart = $this->chart('activation', Yii::t('CommunityInsightsModule.base', 'New users in their first {days} days', $days), 'column', $series, true);
+        $chart['note'] = Yii::t('CommunityInsightsModule.base', 'Enabled users by the day they registered. The most recent ones are left out until their {days} days have passed; a week or a month appears when all its users can be counted.', $days);
+        $chart['empty'] = Yii::t('CommunityInsightsModule.base', 'No new user of this period can be counted yet: each one has {days} days to start.', $days);
+        [$share, $few] = $data['total'] > 0 ? self::share($data['wrote'], $data['total'])
+            : [null, Yii::t('CommunityInsightsModule.base', 'No new user who registered at least {days} days ago in this period', $days)];
+
+        return [
+            'kpis' => [$this->kpi(Yii::t('CommunityInsightsModule.base', 'New users who write'), $share,
+                $few ?? Yii::t('CommunityInsightsModule.base', 'Content or comments within {days} days of the registration: {count} of {total}', $days + ['count' => $data['wrote'], 'total' => $data['total']]), 'percent')],
+            'charts' => [$chart],
+            'alerts' => [],
+        ];
+    }
+
+    private static function notReadable(): array
+    {
+        return ['level' => 'warning', 'text' => Yii::t('CommunityInsightsModule.base', 'Part of the figures of this tab cannot be read now: the error was logged. The others are not affected.')];
+    }
+
+    /**
+     * The figures of the members of one group, or of all the users, and the
+     * groups side by side. All read from the tables of HumHub: the figures
+     * recorded every day do not know the groups.
+     */
+    private function groups(): array
+    {
+        $s = $this->series;
+        $kept = $this->module->activeDayRetentionDays;
+        $people = new People($s, $this->group);
+        $members = $people->users();
+        $active = $people->active($kept);
+        $participation = $this->participation($people);
+        $activation = $this->activation($people);
+        $started = $s->from <= $s->lastEnded;
+        [$from, $to] = $s->daysBefore($s->lastEnded);
+        $created = function (string $label, callable $count) use ($s, $started, $from, $to): array {
+            $before = $started && $s->range !== Series::RANGE_ALL ? Yii::$app->formatter->asInteger($count($from, $to)) : null;
+
+            return $this->kpi($label, $started ? $count($s->from, $s->lastEnded) : null, $this->against($before));
+        };
+        $rows = $people->byGroup($kept);
+        $table = $this->table('groups', Yii::t('CommunityInsightsModule.base', 'Groups compared'), [
+            Yii::t('CommunityInsightsModule.base', 'Group'),
+            Yii::t('CommunityInsightsModule.base', 'Members'),
+            Yii::t('CommunityInsightsModule.base', 'Active in the last 30 days'),
+            Yii::t('CommunityInsightsModule.base', 'Users who write'),
+            Metrics::label(Metrics::CONTENT_NEW),
+            Metrics::label(Metrics::COMMENTS_NEW),
+            Metrics::label(Metrics::LIKES_NEW),
+        ], ['text', 'count', 'count', 'count', 'count', 'count', 'count'], $rows);
+        $table['note'] = Yii::t('CommunityInsightsModule.base', 'The enabled members of now; who writes, content, comments and likes in the period. A user of two groups counts in both. Groups with fewer than {count} members are not listed, so that no single person can be recognized.', ['count' => People::MIN_GROUP]);
+        $table['empty'] = Yii::t('CommunityInsightsModule.base', 'No group with at least {count} members.', ['count' => People::MIN_GROUP]);
+
+        $activeChart = $this->chart('group-active', Yii::t('CommunityInsightsModule.base', 'Active users'), 'line', [
+            $this->fromSeries(['values' => $active['periods'], 'rebuilt' => []], Yii::t('CommunityInsightsModule.base', 'Active users'), 'group-active', true),
+        ]);
+        $activeChart['note'] = Yii::t('CommunityInsightsModule.base', 'Different users with a request in each day, week or month: only for the days recorded, kept for {days} days.', ['days' => $kept]);
+        $contributions = [];
+        foreach (['content' => Metrics::CONTENT_NEW, 'comment' => Metrics::COMMENTS_NEW, 'like' => Metrics::LIKES_NEW] as $name => $metric) {
+            $contributions[] = $this->fromSeries(['values' => $people->createdPerPeriod($name), 'rebuilt' => []], Metrics::label($metric), $metric, true);
+        }
+        [$activeShare] = self::share($active['month'] ?? 0, $members);
+
+        return [
+            'kpis' => [
+                $this->kpi(Yii::t('CommunityInsightsModule.base', 'Enabled users'), $members, Yii::t('CommunityInsightsModule.base', 'Now, whatever the period')),
+                $this->kpi(Yii::t('CommunityInsightsModule.base', 'Active in the last 30 days'), $active['month'],
+                    $active['month'] === null ? $this->waiting(Metrics::ACTIVE_MONTH) ?? Yii::t('CommunityInsightsModule.base', 'Not recorded for these days, or no longer kept')
+                        : ($activeShare === null ? null : Yii::t('CommunityInsightsModule.base', '{percent}% of the users', ['percent' => min(100, $activeShare)]))),
+                ...$participation['kpis'],
+                ...$activation['kpis'],
+                $created(Metrics::label(Metrics::USERS_NEW), static fn(string $a, string $b): int => $people->users($a, $b)),
+                $created(Metrics::label(Metrics::CONTENT_NEW), static fn(string $a, string $b): int => $people->created('content', $a, $b)),
+                $created(Metrics::label(Metrics::COMMENTS_NEW), static fn(string $a, string $b): int => $people->created('comment', $a, $b)),
+                $created(Metrics::label(Metrics::LIKES_NEW), static fn(string $a, string $b): int => $people->created('like', $a, $b)),
+            ],
+            'charts' => [
+                $activeChart,
+                ...$participation['charts'],
+                $this->chart('group-contributions', Yii::t('CommunityInsightsModule.base', 'Content, comments and likes'), 'line', $contributions),
+                ...$activation['charts'],
+            ],
+            'tables' => [$table],
+            'alerts' => array_slice([...$participation['alerts'], ...$activation['alerts']], 0, 1),
+        ];
+    }
+
+    /**
+     * The content to look at, for the page only (see ContentLists).
+     *
+     * @return array<int, array> tables
+     */
+    public function contentLists(): array
+    {
+        $columns = [
+            Yii::t('CommunityInsightsModule.base', 'Content'),
+            Yii::t('CommunityInsightsModule.base', 'Space'),
+            Yii::t('CommunityInsightsModule.base', 'Published on'),
+        ];
+        $most = $this->table('content-answered', Yii::t('CommunityInsightsModule.base', 'Content with most answers'),
+            [...$columns, Yii::t('CommunityInsightsModule.base', 'Comments'), Yii::t('CommunityInsightsModule.base', 'Likes')], ['text', 'text', 'date', 'count', 'count'], []);
+        $none = $this->table('content-unanswered', Yii::t('CommunityInsightsModule.base', 'Content without answers'), $columns, ['text', 'text', 'date'], []);
+        $most['note'] = Yii::t('CommunityInsightsModule.base', 'Published in the period, with the comments and likes of other users until now. Only the content you can open; not exported.');
+        $most['empty'] = Yii::t('CommunityInsightsModule.base', 'No content of this period has an answer yet, among the content you can open.');
+        $none['note'] = Yii::t('CommunityInsightsModule.base', 'Published in the period and nobody commented or liked it yet, the most recent first: a comment of yours can start the conversation. Only the content you can open; not exported.');
+        $none['empty'] = Yii::t('CommunityInsightsModule.base', 'All the content of this period that you can open has an answer.');
+        $lists = new ContentLists($this->series);
+        try {
+            $most = array_merge($most, $lists->mostAnswered());
+            $none = array_merge($none, $lists->unanswered());
+        } catch (\Throwable $e) {
+            Yii::error($e, 'community-insights');
+            $most['empty'] = $none['empty'] = Yii::t('CommunityInsightsModule.base', 'The figures cannot be read. The error was logged.');
+        }
+
+        return [$none, $most];
     }
 
     private function formatChange(string $metric, int $change): string

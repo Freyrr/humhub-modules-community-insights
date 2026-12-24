@@ -49,12 +49,12 @@ class SpaceStats
      * private space is listed for its members and for who may manage
      * spaces. $allSpaces lists every space whoever asks (the console).
      *
-     * @return array{rows: array<int, array>, links: array<int, string>, total: int}
+     * @return array{rows: array<int, array>, links: array<int, string|null>, total: int}
      */
     public function ranking(bool $allSpaces = false): array
     {
         // Per period and day.
-        $spaces = ReadCache::get(['community-insights.space-activity', $this->series->range, $this->series->from, $this->series->lastComplete],
+        $spaces = ReadCache::get(['community-insights.space-activity', $this->series->range, $this->series->from, $this->series->lastEnded],
             fn(): array => $this->readActivityBySpace());
 
         return $this->listed($spaces, $allSpaces, $this->series->range);
@@ -69,7 +69,7 @@ class SpaceStats
      *
      * Same visibility as ranking().
      *
-     * @return array{rows: array<int, array>, links: array<int, string>, total: int} rows: name, FOLLOW_* reason, day of the last content (Y-m-d or null), members, activity of the last 30 days and of the 30 before
+     * @return array{rows: array<int, array>, links: array<int, string|null>, total: int} rows: name, FOLLOW_* reason, day of the last content (Y-m-d or null), members, activity of the last 30 days and of the 30 before
      */
     public function toFollow(bool $allSpaces = false): array
     {
@@ -82,7 +82,7 @@ class SpaceStats
      * What a list of spaces shows to who asks.
      *
      * @param array<int, array{id: int, guid: string, row: array}> $spaces
-     * @return array{rows: array<int, array>, links: array<int, string>, total: int}
+     * @return array{rows: array<int, array>, links: array<int, string|null>, total: int}
      */
     private function listed(array $spaces, bool $allSpaces, string $range): array
     {
@@ -93,12 +93,33 @@ class SpaceStats
             $spaces = array_values(array_filter($spaces, static fn(array $one) => isset($visible[$one['id']])));
         }
         $listed = array_slice($spaces, 0, self::MAX_SPACES);
+        // The console has no user and no links.
+        $closed = $allSpaces ? [] : array_flip(array_map('intval', self::closed('id')->column()));
 
         return [
             'rows' => array_column($listed, 'row'),
-            'links' => array_map(static fn(array $one) => Url::to(['/community-insights/space/index', 'cguid' => $one['guid'], 'range' => $range]), $listed),
+            'links' => array_map(static fn(array $one) => isset($closed[$one['id']]) ? null
+                : Url::to(['/community-insights/space/index', 'cguid' => $one['guid'], 'range' => $range]), $listed),
             'total' => count($spaces),
         ];
+    }
+
+    /**
+     * The private spaces whose pages HumHub answers with "not found" to the
+     * current user: who is not a member, unless a system administrator. Who
+     * has "Manage spaces" sees their names, but cannot open them (see
+     * humhub\modules\space\behaviors\SpaceController).
+     */
+    public static function closed(string $column): Query
+    {
+        $user = Yii::$app->user;
+        $query = (new Query())->select($column)->from('space')->where(['visibility' => Space::VISIBILITY_NONE]);
+        if ($user->isGuest || ($user->canGetProperty('impersonation') && !$user->impersonation->canAccessPrivateContent())) {
+            return $query;
+        }
+
+        return $user->isAdmin() ? $query->andWhere('0 = 1')
+            : $query->andWhere(['not in', 'id', (new Query())->select('space_id')->from('space_membership')->where(['user_id' => $user->id])]);
     }
 
     /**
@@ -278,11 +299,11 @@ class SpaceStats
             ];
         };
         // A period of today only: not counted yet, and not 0.
-        $counted = fn(int $value): ?int => $this->series->isStarted() ? $value : null;
+        $counted = fn(int $value): ?int => $this->series->from <= $this->series->lastEnded ? $value : null;
         $kpi = static fn(string $label, ?int $value, ?string $hint = null) => ['label' => $label, 'value' => $value, 'hint' => $hint, 'unit' => Metrics::UNIT_COUNT];
 
-        $authorsChart = $chart('space-authors', Yii::t('CommunityInsightsModule.base', 'Authors'), 'column', [
-            $series('authors', Yii::t('CommunityInsightsModule.base', 'Authors'), $authors),
+        $authorsChart = $chart('space-authors', Yii::t('CommunityInsightsModule.base', 'Participants'), 'column', [
+            $series('authors', Yii::t('CommunityInsightsModule.base', 'Participants'), $authors),
         ]);
         if ($this->series->step !== Series::STEP_DAY) {
             $authorsChart['note'] = Yii::t('CommunityInsightsModule.base', 'Users who wrote, commented or liked in the period, each counted once.');
@@ -297,14 +318,14 @@ class SpaceStats
 
         return [
             'periodNotes' => $this->series->notes(),
-            'noData' => $this->series->noData(),
+            'noData' => $this->series->from <= $this->series->lastEnded && !$this->series->isStarted() ? null : $this->series->noData(),
             'kpis' => [
                 $kpi(Yii::t('CommunityInsightsModule.base', 'Members'), $this->members($id, true)[$id] ?? 0),
                 $kpi(Yii::t('CommunityInsightsModule.base', 'New members'), $counted($this->members($id, false)[$id] ?? 0), $period),
                 $kpi(Metrics::label(Metrics::CONTENT_NEW), $counted($this->activity('content', $id)[$id] ?? 0), $period),
                 $kpi(Metrics::label(Metrics::COMMENTS_NEW), $counted($this->activity('comment', $id)[$id] ?? 0), $period),
                 $kpi(Metrics::label(Metrics::LIKES_NEW), $counted($this->activity('like', $id)[$id] ?? 0), $period),
-                $kpi(Yii::t('CommunityInsightsModule.base', 'Authors'), $counted($this->authors($id)[$id] ?? 0),
+                $kpi(Yii::t('CommunityInsightsModule.base', 'Participants'), $counted($this->authors($id)[$id] ?? 0),
                     Yii::t('CommunityInsightsModule.base', 'Users who wrote, commented or liked in the period')),
             ],
             'charts' => [
@@ -435,13 +456,13 @@ class SpaceStats
         $n = 0;
         $count = count($rows);
         foreach ($this->series->buckets() as $bucket) {
-            $end = min($bucket['end'], $this->series->lastComplete);
+            $end = min($bucket['end'], $this->series->lastEnded);
             // Members without a join date (NULL sorts first) were there from the start.
             while ($i < $count && ($rows[$i]['day'] === null || (string)$rows[$i]['day'] <= $end)) {
                 $n += (int)$rows[$i]['n'];
                 $i++;
             }
-            $values[] = $bucket['start'] > $this->series->lastComplete ? null : $n;
+            $values[] = $bucket['start'] > $this->series->lastEnded ? null : $n;
         }
 
         return $values;
@@ -484,7 +505,7 @@ class SpaceStats
     {
         return $query
             ->andWhere(['>=', $column, $this->series->from])
-            ->andWhere(['<', $column, date('Y-m-d', strtotime($this->series->lastComplete . ' +1 day'))]);
+            ->andWhere(['<', $column, date('Y-m-d', strtotime($this->series->lastEnded . ' +1 day'))]);
     }
 
     /**
@@ -495,7 +516,7 @@ class SpaceStats
     {
         $values = [];
         foreach ($this->series->buckets() as $bucket) {
-            $values[] = $bucket['start'] > $this->series->lastComplete ? null : 0;
+            $values[] = $bucket['start'] > $this->series->lastEnded ? null : 0;
         }
         foreach ($rows as $row) {
             $i = $this->bucketOf((string)$row['day']);

@@ -25,6 +25,28 @@ class SpaceAccessCest
         $I->see('New members');
     }
 
+    public function testTheAdministrationHasThemUnderTheStream(FunctionalTester $I): void
+    {
+        $entry = '#space-main-menu a[href*="community-insights%2Fspace"]';
+        $I->amAdmin();
+        $I->amOnSpace(Space::findOne(4)->guid);
+        $I->seeElement($entry);
+        $I->click($entry);
+        $I->seeResponseCodeIs(200);
+        $I->see('of the space');
+        $I->seeElement($entry . '.active');
+    }
+
+    public function testTheOthersDoNotHaveThemUnderTheStream(FunctionalTester $I): void
+    {
+        // User1 is administrator of space 4: the gear icon only.
+        $I->amUser1();
+        $I->amOnSpace(Space::findOne(4)->guid);
+        $I->seeElement('#space-main-menu');
+        $I->dontSeeElement('#space-main-menu a[href*="community-insights%2Fspace"]');
+        $I->seeElement('a[href*="community-insights%2Fspace"]');
+    }
+
     public function testMembersDoNotSeeTheStatistics(FunctionalTester $I): void
     {
         // User1 is a plain member of space 3.

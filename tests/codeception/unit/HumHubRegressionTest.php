@@ -93,7 +93,7 @@ class HumHubRegressionTest extends InsightsTestCase
 
         // The space, once the day has ended.
         $report = (new SpaceStats(new Series('30d', strtotime('+1 day'))))->report($space);
-        $this->assertSame(['Members' => 4, 'New members' => 4, 'New content' => 2, 'New comments' => 2, 'New likes' => 2, 'Authors' => 3],
+        $this->assertSame(['Members' => 4, 'New members' => 4, 'New content' => 2, 'New comments' => 2, 'New likes' => 2, 'Participants' => 3],
             array_column($report['kpis'], 'value', 'label'));
 
         // The first post has the comment of another user; on the second one

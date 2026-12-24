@@ -109,16 +109,60 @@ class AnswersTest extends InsightsTestCase
         }
     }
 
+    public function testTheDatabaseCountsLikeReadingEveryContent(): void
+    {
+        mt_srand(7);
+        $all = [];
+        for ($i = 0; $i < 250; $i++) {
+            $at = strtotime('2025-10-05 00:00:00') + mt_rand(0, 125 * 86400);
+            $id = $this->content(date('Y-m-d H:i:s', $at));
+            $first = [];
+            foreach (['comment', 'like'] as $kind) {
+                if (mt_rand(0, 2) > 0) {
+                    $minutes = mt_rand(0, 9 * 1440);
+                    $this->$kind($id, 2, date('Y-m-d H:i:s', $at + $minutes * 60));
+                    if ($minutes < Answers::DAYS * 1440) {
+                        $first[$kind] = $minutes;
+                    }
+                }
+            }
+            $all[] = [date('Y-m-d', $at), isset($first['comment']) ? 'comment' : (isset($first['like']) ? 'like' : 'none'), $first === [] ? null : min($first)];
+        }
+        foreach (['90d', '1y', '2025-10-08_2025-10-30', '2025-10-08_2026-02-19', '2025-01-15_2026-02-19'] as $range) {
+            $series = new Series($range, strtotime(self::NOW));
+            $answers = new Answers($series);
+            $in = array_filter($all, static fn(array $one) => $one[0] >= $series->from && $one[0] <= $answers->lastDay());
+            $times = array_values(array_filter(array_column($in, 2), 'is_int'));
+            sort($times);
+            $n = count($times);
+            $data = $answers->compute();
+            $this->assertSame([count($in), $n], [$data['total'], $data['answered']], $range);
+            $this->assertSame((int)round(($times[intdiv($n - 1, 2)] + $times[intdiv($n, 2)]) / 2), $data['minutes'], $range);
+            foreach ($data['periods'] as $kind => $values) {
+                foreach ($series->buckets() as $i => $bucket) {
+                    $expected = $bucket['end'] > $answers->lastDay() ? null
+                        : count(array_filter($in, static fn(array $one) => $one[1] === $kind && $one[0] >= $bucket['start'] && $one[0] <= $bucket['end']));
+                    $this->assertSame($expected, $values[$i], "$range $kind {$bucket['start']}");
+                }
+            }
+        }
+    }
+
     public function testTheContentTabAndItsExportShowTheAnswers(): void
     {
         $a = $this->content('2026-02-02 10:00:00');
         $this->comment($a, 2, '2026-02-02 10:10:00');
         $this->content('2026-02-02 11:00:00');
         $this->content('2026-02-02 12:00:00');
+        $kpis = (new Report('30d', $this->module(), strtotime(self::NOW)))->tab(Report::TAB_CONTENT)['kpis'];
+        $this->assertSame(['Content with an answer' => null], array_slice(array_column($kpis, 'value', 'label'), 4, 1));
+        $this->assertSame('1 of 3: too few for a percentage', $kpis[4]['hint']);
+        $this->content('2026-02-02 13:00:00');
+        $this->content('2026-02-02 14:00:00');
 
         $data = (new Report('30d', $this->module(), strtotime(self::NOW)))->tab(Report::TAB_CONTENT);
         $kpis = array_column($data['kpis'], 'value', 'label');
-        $this->assertSame([33, 10], [$kpis['Content with an answer'], $kpis['Time to the first answer']]);
+        $this->assertSame([20, 10], [$kpis['Content with an answer'], $kpis['Time to the first answer']]);
         $this->assertSame([], $data['alerts']);
         $this->assertContains('answers', array_column($data['charts'], 'id'));
 

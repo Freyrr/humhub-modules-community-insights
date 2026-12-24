@@ -15,6 +15,7 @@ use humhub\modules\communityInsights\services\Devices;
 use humhub\modules\communityInsights\services\Sampler;
 use humhub\modules\space\models\Space;
 use humhub\modules\space\widgets\HeaderControlsMenu;
+use humhub\modules\space\widgets\Menu;
 use humhub\modules\ui\menu\MenuLink;
 use Throwable;
 use Yii;
@@ -86,6 +87,35 @@ class Events
                 'icon' => 'line-chart',
                 // After "Modules" (400), before the divider (500).
                 'sortOrder' => 450,
+                'isActive' => ControllerHelper::isActivePath('community-insights', 'space'),
+            ]));
+        } catch (Throwable $e) {
+            self::logError($e);
+        }
+    }
+
+    /**
+     * "Statistics" in the menu on the left of a space, under the stream, for
+     * who may see the information pages of the administration. The owner and
+     * the administrators of the space have it under the gear icon.
+     */
+    public static function onSpaceMenuInit(Event $event): void
+    {
+        try {
+            $menu = $event->sender;
+            if (!$menu instanceof Menu || !$menu->space instanceof Space || self::getModule() === null
+                || Yii::$app->user->isGuest || !Yii::$app->user->can(SeeAdminInformation::class)
+                // HumHub shows no menu there, not even the stream.
+                || ($menu->space->visibility == Space::VISIBILITY_NONE && !$menu->space->isMember())) {
+                return;
+            }
+            $menu->addEntry(new MenuLink([
+                'id' => 'community-insights-space-menu',
+                'label' => Yii::t('CommunityInsightsModule.base', 'Statistics'),
+                'url' => $menu->space->createUrl('/community-insights/space/index'),
+                'icon' => 'line-chart',
+                // Right after the stream (100).
+                'sortOrder' => 110,
                 'isActive' => ControllerHelper::isActivePath('community-insights', 'space'),
             ]));
         } catch (Throwable $e) {

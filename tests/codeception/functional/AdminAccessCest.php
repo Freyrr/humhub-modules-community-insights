@@ -9,6 +9,7 @@ namespace communityInsights\functional;
 use communityInsights\FunctionalTester;
 use humhub\libs\BasePermission;
 use humhub\modules\admin\permissions\ManageModules;
+use humhub\modules\admin\permissions\ManageSpaces;
 use humhub\modules\admin\permissions\SeeAdminInformation;
 use humhub\modules\communityInsights\models\DailyValue;
 use humhub\modules\communityInsights\services\Metrics;
@@ -38,17 +39,43 @@ class AdminAccessCest
         $I->see('Community Insights');
 
         $I->amOnRoute('/community-insights/admin');
-        $I->see('Online now');
+        $I->see('Active now');
         $I->see('1,234');
-        foreach (['users' => 'Users by status', 'online' => 'Average users online by weekday and hour',
+        foreach (['users' => 'Users by status', 'groups' => 'Groups compared', 'online' => 'Average users online by weekday and hour',
                      'engagement' => 'Cohorts by month of registration',
-                     'content' => 'Content by type', 'interactions' => 'not recorded', 'files' => 'Files by type',
+                     'content' => 'Content without answers', 'interactions' => 'not recorded', 'files' => 'Files by type',
                      'spaces' => 'Spaces by visibility'] as $tab => $text) {
             $I->amOnRoute('/community-insights/admin', ['tab' => $tab, 'range' => '1y']);
             $I->see($text);
         }
         $I->amOnRoute('/community-insights/admin', ['tab' => 'files', 'range' => 'all']);
         $I->see('Since the start');
+    }
+
+    public function testAGroupCanBeChosen(FunctionalTester $I): void
+    {
+        $group = new \humhub\modules\user\models\Group(['name' => 'Readers <b>']);
+        $group->save(false);
+        \Yii::$app->db->createCommand()->update('user', ['status' => 1], ['id' => [1, 2, 3, 4, 5]])->execute();
+        $I->amAdmin();
+        foreach ([1, 2, 3, 4, 5] as $user) {
+            // Fewer than five members are not shown.
+            $I->amOnRoute('/community-insights/admin', ['tab' => 'groups', 'group' => $group->id]);
+            $I->seeResponseCodeIs(200);
+            $I->see('fewer than 5 members');
+            $I->dontSee('Readers <b>');
+            \Yii::$app->db->createCommand()->insert('group_user', ['user_id' => $user, 'group_id' => $group->id])->execute();
+        }
+        $I->amOnRoute('/community-insights/admin', ['tab' => 'groups', 'group' => $group->id, 'range' => '90d']);
+        $I->see('Readers <b>', '#community-insights-group');
+        $I->dontSee('fewer than 5 members: all');
+        // The periods and the export keep the group.
+        $I->seeElement('.ci-periods a[href*="group=' . $group->id . '"]');
+        $I->seeElement('a[href*="export"][href*="group=' . $group->id . '"]');
+        // Another tab knows no group.
+        $I->dontSeeElement('#community-insights-tab-users[href*="group="]');
+        $I->amOnRoute('/community-insights/admin', ['tab' => 'groups', 'group' => 'x']);
+        $I->seeResponseCodeIs(200);
     }
 
     public function testAdminCanChangeTheSettings(FunctionalTester $I): void
@@ -100,7 +127,7 @@ class AdminAccessCest
 
         $I->amOnRoute('/community-insights/admin');
         $I->seeResponseCodeIs(200);
-        $I->see('Online now');
+        $I->see('Active now');
         $I->dontSeeElement('#community-insights-tab-settings');
 
         $I->amOnRoute('/community-insights/admin/settings');
@@ -154,11 +181,57 @@ class AdminAccessCest
         $I->seeResponseCodeIs(404);
     }
 
+    public function testWhoManagesTheSpacesGetsNoLinkToTheOnesTheyCannotOpen(FunctionalTester $I): void
+    {
+        $private = Space::findOne(['visibility' => Space::VISIBILITY_NONE]);
+        Yii::$app->db->createCommand()->delete('space_membership', ['space_id' => $private->id, 'user_id' => 3])->execute();
+        $this->allow(SeeAdminInformation::class);
+        $this->allow(ManageSpaces::class);
+        $I->amUser2();
+        $table = '#community-insights-table-spaces-activity';
+        $I->amOnRoute('/community-insights/admin', ['tab' => 'spaces']);
+        $I->see($private->name, $table);
+        $I->dontSee($private->name, $table . ' a');
+        $I->see('Space 2', $table . ' a');
+        // The page the link would open.
+        $I->amOnRoute('/community-insights/space/index', ['cguid' => $private->guid]);
+        $I->seeResponseCodeIs(404);
+    }
+
+    public function testAMemberOfAPrivateSpaceGetsTheLink(FunctionalTester $I): void
+    {
+        $private = Space::findOne(['visibility' => Space::VISIBILITY_NONE]);
+        $member = ['space_id' => $private->id, 'user_id' => 3];
+        Yii::$app->db->createCommand()->delete('space_membership', $member)->execute();
+        Yii::$app->db->createCommand()->insert('space_membership', $member + ['status' => 3, 'group_id' => 'member'])->execute();
+        $this->allow(SeeAdminInformation::class);
+        $I->amUser2();
+        $table = '#community-insights-table-spaces-activity';
+        $I->amOnRoute('/community-insights/admin', ['tab' => 'spaces']);
+        $I->click($private->name, $table);
+        $I->seeResponseCodeIs(200);
+    }
+
+    public function testAParameterSentAsAnArrayIsABadRequest(FunctionalTester $I): void
+    {
+        $I->amAdmin();
+        foreach (['index' => ['tab', 'range', 'from', 'to', 'group'], 'export' => ['tab', 'range', 'format', 'group']] as $action => $names) {
+            foreach ($names as $name) {
+                $I->amOnRoute('/community-insights/admin/' . $action, [$name => ['x']]);
+                $I->seeResponseCodeIs(400);
+            }
+        }
+        foreach (['range', 'from', 'to'] as $name) {
+            $I->amOnRoute('/community-insights/space/index', ['cguid' => Space::findOne(2)->guid, $name => ['x']]);
+            $I->seeResponseCodeIs(400);
+        }
+    }
+
     public function testTheAdministratorSeesPrivateSpaces(FunctionalTester $I): void
     {
         $I->amAdmin();
         $I->amOnRoute('/community-insights/admin', ['tab' => 'spaces']);
-        $I->see(Space::findOne(['visibility' => Space::VISIBILITY_NONE])->name, '#community-insights-table-spaces-activity');
+        $I->see(Space::findOne(['visibility' => Space::VISIBILITY_NONE])->name, '#community-insights-table-spaces-activity a');
     }
 
     public function testACustomPeriod(FunctionalTester $I): void

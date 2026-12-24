@@ -32,6 +32,57 @@ class SeriesTest extends InsightsTestCase
         $this->assertSame('2026-12-01', $series->lastComplete);
     }
 
+    public function testYesterdayIsAGapUntilTheDailyRunHasCountedIt(): void
+    {
+        $settings = $this->module()->settings;
+        $settings->set('firstDay', '2026-10-01');
+        $settings->set('lastCompletedDay', '2026-11-30');
+        $this->value('2026-11-30', Metrics::USERS_NEW, 3);
+        $this->value('2026-11-30', Metrics::USERS_TOTAL, 10);
+
+        $series = new Series(Series::RANGE_30D, self::now());
+        $this->assertSame(['2026-11-30', '2026-12-01'], [$series->lastComplete, $series->lastEnded]);
+        // Not 0: not known yet.
+        $this->assertSame([3, null, null], array_slice($series->sum(Metrics::USERS_NEW)['values'], -3));
+        $this->assertSame(3, $series->total(Metrics::USERS_NEW));
+        $this->assertStringContainsString('Nov 30, 2026', (string)$series->pendingNote());
+
+        // After the run a day without new users is 0.
+        $settings->set('lastCompletedDay', '2026-12-01');
+        $series = new Series(Series::RANGE_30D, self::now());
+        $this->assertSame([3, 0, null], array_slice($series->sum(Metrics::USERS_NEW)['values'], -3));
+        $this->assertNull($series->pendingNote());
+
+        // A period of the past does not wait for anything.
+        $settings->set('lastCompletedDay', '2026-11-30');
+        $past = new Series('2026-11-01_2026-11-20', self::now());
+        $this->assertSame(['2026-11-20', null], [$past->lastComplete, $past->pendingNote()]);
+
+        // Installed yesterday, no daily run yet: only the history is known.
+        $settings->delete('lastCompletedDay');
+        $settings->set('firstDay', '2026-12-01');
+        $this->assertSame('2026-11-30', (new Series(Series::RANGE_30D, self::now()))->lastComplete);
+    }
+
+    public function testTheFlowsAgainstTheSameNumberOfDaysBefore(): void
+    {
+        for ($day = '2026-09-01'; $day <= '2026-12-01'; $day = date('Y-m-d', strtotime($day . ' +1 day'))) {
+            $this->value($day, Metrics::LIKES_NEW, $day < '2026-11-03' ? 2 : 1);
+        }
+        $series = new Series(Series::RANGE_30D, self::now());
+        // 29 complete days, and the 29 before them.
+        $this->assertSame([29, 58], [$series->total(Metrics::LIKES_NEW), $series->totalBefore(Metrics::LIKES_NEW)]);
+        $this->assertSame(['2026-10-05', '2026-11-02'], $series->daysBefore($series->lastComplete));
+        // Not enough days before, no period before, never recorded.
+        $this->assertNull((new Series(Series::RANGE_90D, self::now()))->totalBefore(Metrics::LIKES_NEW));
+        $this->assertNull((new Series(Series::RANGE_ALL, self::now()))->totalBefore(Metrics::LIKES_NEW));
+        $this->assertNull($series->totalBefore(Metrics::COMMENTS_NEW));
+        // Before the first day of a rebuilt history nothing existed: 0, and not unknown.
+        $this->value('2026-10-20', Metrics::COMMENTS_NEW, 4, '', DailyValue::SOURCE_REBUILT);
+        $this->value('2026-11-10', Metrics::COMMENTS_NEW, 7);
+        $this->assertSame(4, (new Series(Series::RANGE_30D, self::now()))->totalBefore(Metrics::COMMENTS_NEW));
+    }
+
     public function testWeeksStartOnMondayAndMonthsOnTheFirst(): void
     {
         $weeks = (new Series(Series::RANGE_1Y, self::now()))->buckets();

@@ -5,7 +5,7 @@ Usage, from the module root (Chrome and selenium needed):
     python tests/bin/take-screenshots.py        # English and Italian
     python tests/bin/take-screenshots.py en     # one language only
 
-English screenshots go to resources/screenshots (eight of them listed
+English screenshots go to resources/screenshots (nine of them listed
 in module.json, shown on the Marketplace); the same screenshots in Italian go to
 resources/screenshots/it. The language is set on the account and checked on
 the page before any screenshot: the language of the page, the admin menu of
@@ -37,6 +37,7 @@ SHOTS = {
     'overview': ('overview', '90d'),
     'engagement': ('engagement', '90d'),
     'users': ('users', '1y'),
+    'groups': ('groups', '90d'),
     'online': ('online', '30d'),
     'content': ('content', '90d'),
     'interactions': ('interactions', '1y'),

@@ -24,14 +24,14 @@ day of the platform.
   settings.
 - **Daily, weekly and monthly active users** and the *stickiness*, without
   counting anybody twice.
-- **Engagement**: who writes, not only who reads. Authors, concentration of
+- **Engagement**: who writes, who only likes and who only reads. Concentration of
   the contributions, spaces alive, members back after an absence, cohorts
   by month of registration and their retention, when the community writes.
 - **Signals** on the Overview: red, yellow and green readings of the last
   90 days, each with what to look at.
 - **Statistics of each space**: activity of every space in the admin page,
   and a page in each space for its administrators (members, content,
-  comments, likes, authors over time).
+  comments, likes, participants over time).
 - **Spaces to follow**: silent, never used or losing activity, so that
   somebody can take care of them in time.
 - **Interactions**: private messages, reported content and friendships,
@@ -44,7 +44,9 @@ day of the platform.
 - **History from the first day**, rebuilt on installation; rebuilt values
   are marked as such.
 - **Answers to the content**: how much of it gets a comment or a like of
-  another user, and how fast.
+  another user, how fast, and which content is still without one.
+- **New users**: how many write in their first 7 days.
+- **Groups**: the groups of HumHub compared, and the figures of one of them.
 - **Periods** of 30 and 90 days, 12 months, since the start, or the dates
   you choose.
 - **Export** of a tab to CSV or Excel, or of every tab to one Excel

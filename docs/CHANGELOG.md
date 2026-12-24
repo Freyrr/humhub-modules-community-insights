@@ -1,6 +1,27 @@
 Changelog
 =========
 
+1.0.5 (December 24, 2026)
+-------------------------
+- **Groups** (new tab, and Excel and CSV export): the groups of HumHub compared (members, active users, who writes, content, comments, likes), and the figures of one group or of all the users. Groups with fewer than 5 members are not shown, so that no single person can be recognized.
+- **Content without answers** and **content with most answers** (Content tab): the content of the period with a link to open it, only what the viewer can see in HumHub. Not exported.
+- **New users who write** (Users tab): how many write within 7 days of the registration, how many only like and how many do nothing, over time.
+- **Who writes and who only likes** (Engagement tab): the two are now apart. What was called *Authors* counted both and is now called *Participants*; the figures recorded are the same.
+- **Statistics in the space menu**: under *Stream*, for the users with *See admin information*. The owner and the administrators of the space keep the entry under the gear icon.
+- **Comparison with the previous period** for the new users, content, comments, likes, messages, reports, friendships, files and spaces, and not only for the totals.
+- Fixed: yesterday was shown as 0 until the daily run counted it (18:00 by default), and the new figures of the tiles could differ from the change next to them. It is now a gap, with a note that says up to which day the figures are counted.
+- Fixed: the signal *Nothing was published in the last 7 days* could be wrong when the daily run was late.
+- Fixed: *Stickiness* was the one of a single day, and said more of its weekday than of the community. It is now the average of the last 30 days of the period.
+- Fixed: the change of a total was compared with a previous period one day longer.
+- *Enabled users* takes the place of the total in the first tile, which counted the disabled accounts and the ones waiting for approval too; the total is under it.
+- *Active now* (a request in the last minutes) takes the place of *Online now* as the main figure: an open session can be hours old.
+- No percentage of fewer than 5 users or content items (cohorts, answers, new users): "100%" of one user says nothing.
+- Signals: one or two members back, or one or two active users more, are no longer good news; the texts say from how many to how many.
+- Fixed: the *answers to the content* are counted by the database per period of the chart, and no longer in PHP for each minute: on a large platform with *Since the start* they needed a lot of memory (reported by HumHub).
+- Fixed: an address with a parameter sent as an array (`?range[]=x`) gave an error 500; it is now a bad request (400), on the module page, in the export and in the statistics of a space (reported by HumHub).
+- Fixed: the name of a private space has no link for who manages the spaces without being a member of it, since HumHub answers "not found" to them (reported by HumHub).
+- Update from an earlier version: nothing to do. The history is kept, and the corrections apply to it too.
+
 1.0.4 (December 22, 2026)
 -------------------------
 - **Spaces to follow** (Spaces tab and Excel export): the active spaces where nothing was published for 30 days or ever, or whose activity is half of the 30 days before or less, the ones that lost most first. Only the spaces the viewer can see.

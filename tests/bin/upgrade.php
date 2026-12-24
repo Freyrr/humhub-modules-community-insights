@@ -236,6 +236,34 @@ $pages = static function (string $when) use ($module, $check): void {
 $pages('after the update');
 $users = (int)(new Query())->from('user')->where(['!=', 'status', User::STATUS_SOFT_DELETED])->count();
 $check('the total of the users is right', (new Series('30d'))->latest('users.total') === $users, [(new Series('30d'))->latest('users.total'), $users]);
+// The figures shown are the ones the old version stored, up to its last daily run.
+$stored = static function (string $metric, string $from, string $to) use ($old): int {
+    $sum = 0;
+    foreach ($old['daily'] as $key => $value) {
+        [$date, $name] = explode('|', $key);
+        $sum += $name === $metric && $date >= $from && $date <= $to ? (int)$value : 0;
+    }
+
+    return $sum;
+};
+$shown = $right = [];
+foreach (['users.new', 'content.new', 'comments.new', 'likes.new', 'spaces.new'] as $metric) {
+    foreach (['30d', '90d', '1y'] as $range) {
+        $series = new Series($range);
+        $shown[$metric . ' ' . $range] = $series->total($metric);
+        $right[$metric . ' ' . $range] = $stored($metric, $series->from, $day(1));
+    }
+}
+$check('the new figures shown are the ones stored by the old version', $shown === $right && array_sum($right) > 0, [$shown, $right]);
+$check('the last day recorded by the old version counts', (new Series('30d'))->lastComplete === $day(1) && (new Series('30d'))->pendingNote() === null,
+    [(new Series('30d'))->lastComplete, $old['settings']['lastCompletedDay'] ?? null]);
+// The morning after the update, before the first daily run of the new version.
+$morning = new Series('30d', strtotime('+1 day 09:00'));
+$values = $morning->sum('content.new')['values'];
+$check('the day of the update is a gap until the next daily run, not 0', $morning->lastComplete === $day(1) && array_slice($values, -2) === [null, null] && $morning->pendingNote() !== null, array_slice($values, -4));
+$users30 = array_column((new Report('30d', $module, null, true))->tab(Report::TAB_USERS)['kpis'], 'value', 'label');
+$check('stickiness and enabled users come from the recorded days', ($users30['Stickiness'] ?? 0) > 0 && ($users30['Enabled users'] ?? 0) > 0, $users30);
+
 $active = (new Series('90d'))->sum('active.day')['values'];
 $check('the active users of the days recorded are shown', count(array_filter($active, 'is_int')) === RECORDED_DAYS, $active);
 
@@ -247,6 +275,7 @@ $after = $kept();
 $today = date('Y-m-d');
 $lost = array_filter($now['daily'], static fn(string $value, string $key) => substr($key, 0, 10) < $today && ($after['daily'][$key] ?? null) !== $value, ARRAY_FILTER_USE_BOTH);
 $check('the days before are not touched by it', $lost === [], $lost);
+$check('and closes the gap', (new Series('30d', strtotime('+1 day 19:00')))->lastComplete === date('Y-m-d'));
 $pages('after the daily run');
 $check('a rebuild of the history works', (new Backfill($module))->run(true) !== null);
 $measured = array_filter($after['daily'], static fn(string $value) => str_ends_with($value, '|1'));
