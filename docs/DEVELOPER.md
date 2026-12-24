@@ -381,12 +381,17 @@ The tests need Docker. From the module root:
 ```
 bash tests/bin/run-humhub-tests.sh            # unit and functional
 bash tests/bin/run-humhub-tests.sh unit --keep  # keep the containers for faster reruns
+DB_ENGINE=mysql bash tests/bin/run-humhub-tests.sh unit   # on MySQL 8.4
+HUMHUB_IMAGE=humhub/humhub:1.19.0 bash tests/bin/run-humhub-tests.sh   # another version
 ```
 
-The script starts MariaDB and the official `humhub/humhub:1.19.6` image (which
-ships Codeception and the HumHub test suite), installs the test database,
-gives the database another default collation, enables the module and runs
-the suites.
+The script starts MariaDB 11 (MySQL 8.4 with `DB_ENGINE=mysql`) and the
+official `humhub/humhub:1.19.6` image (which ships Codeception and the HumHub
+test suite), installs the test database, gives the database another default
+collation, enables the module and runs the suites. The containers are
+`community-insights-test-*-ENGINE`; containers left by an earlier run are
+reused only when they run the HumHub asked for, mount this folder and have a
+complete install, and are recreated otherwise.
 
 | Test class | What it covers |
 |---|---|
@@ -412,6 +417,25 @@ the suites.
 | `unit/ConfigureFormTest` | Defaults, validation and saving of the settings |
 | `functional/AdminAccessCest` | Menu, tabs, settings, export and access rights, also of a user with only *See admin information* |
 | `functional/SpaceAccessCest` | The statistics page of a space and who can open it |
+| `functional/CoreEventsCest` | The three web events of `config.php` through real requests: the entry of the admin menu, the entry of the menu of a space, the device recorded before an action. The two events of the cron are in `HumHubContractTest` |
+
+### Before a release: the matrix
+
+```
+bash tests/bin/run-humhub-matrix.sh
+HUMHUB_VERSIONS="1.19.6 1.20.0" bash tests/bin/run-humhub-matrix.sh
+DB_ENGINES=mariadb SKIP_UPGRADE=1 bash tests/bin/run-humhub-matrix.sh
+FROM_MODULE="v1.0.3" bash tests/bin/run-humhub-matrix.sh
+```
+
+The unit and functional suites on every version of HumHub in
+`HUMHUB_VERSIONS` (default 1.19.0, the oldest `module.json` accepts; 1.19.5;
+1.19.6, the latest) on MariaDB 11 and MySQL 8.4, then the update tests on
+the latest version and both engines: the module from the version published
+on the Marketplace (asked to it at the start) and from the latest tag, and
+the module together with HumHub updated from the oldest version of the
+list. A summary at the end, the logs in `tests/docker/matrix/`. When a new
+HumHub comes out, add it to `HUMHUB_VERSIONS`.
 
 ### A new version of HumHub
 
@@ -437,13 +461,21 @@ A query that reads another table or column has to be added to
 bash tests/bin/run-upgrade-tests.sh          # from every tag vX.Y.Z
 bash tests/bin/run-upgrade-tests.sh v1.0.3   # from one
 HUMHUB_FROM=humhub/humhub:1.19.0 bash tests/bin/run-upgrade-tests.sh v1.0.3  # HumHub is updated too
+DB_ENGINE=mysql bash tests/bin/run-upgrade-tests.sh v1.0.3                     # on MySQL 8.4
 ```
 
 The old version, from its tag, records 45 days by itself; then its files are
 replaced and the migrations run. `tests/bin/upgrade.php` checks that the
 tables are the ones of a new installation, that every value, sample and
-setting is still there, that every tab, period and export works, and that
-the daily run and the rebuild go on from there. With `MODULES_DIR` (a folder
+setting is still there, that the figures shown are the ones stored by the
+old version, that every tab, period and export works, and that
+the daily run and the rebuild go on from there. The script then checks that
+the update wrote no error and no warning in the log of HumHub (the table
+`log`; the start and the end of a rebuild of the search index, which the
+core writes as warnings, are left out), that no migration is left, and runs
+the unit and functional suites of the current code on the database updated
+from the last version of the list (`SUITES=0` leaves them out). The
+containers are `community-insights-upgrade-ENGINE-*`. With `MODULES_DIR` (a folder
 with the modules `mail` and `reportcontent`) it checks the interactions too,
 also that the messages counted wrong by 1.0.2 and 1.0.3 are corrected. A
 new tag is tested without changing anything.

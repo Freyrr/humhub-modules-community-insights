@@ -22,9 +22,9 @@ for tag in "$@"; do
     echo "=== $image"
     # Tags like "stable" move: the one of today.
     docker pull -q "$image" > /dev/null || { failed+=("$tag: image not found"); continue; }
-    HUMHUB_IMAGE="$image" PREFIX="ci-compat" bash tests/bin/run-humhub-tests.sh || failed+=("$tag: test suite")
+    HUMHUB_IMAGE="$image" PREFIX="community-insights-compat" bash tests/bin/run-humhub-tests.sh || failed+=("$tag: test suite")
     if [ -n "$LAST" ]; then
-        HUMHUB_IMAGE="$image" PREFIX="ci-compat-upgrade" bash tests/bin/run-upgrade-tests.sh "$LAST" || failed+=("$tag: update from $LAST")
+        HUMHUB_IMAGE="$image" PREFIX="community-insights-compat-upgrade" bash tests/bin/run-upgrade-tests.sh "$LAST" || failed+=("$tag: update from $LAST")
     fi
 done
 

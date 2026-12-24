@@ -7,6 +7,8 @@
 namespace communityInsights\unit;
 
 use communityInsights\InsightsTestCase;
+use humhub\commands\CronController;
+use humhub\modules\communityInsights\models\Sample;
 use humhub\modules\communityInsights\services\Metrics;
 use humhub\modules\content\models\Content;
 use humhub\modules\space\models\Membership;
@@ -182,6 +184,39 @@ class HumHubContractTest extends InsightsTestCase
         }
         $this->assertGreaterThan(50, $n);
         $this->assertSame([], $missing);
+    }
+
+    /**
+     * The two events of the cron in config.php, through a real controller of
+     * the core: a constant renamed fails at the loading, but an event the
+     * core stops triggering, or triggers with another shape, fails nowhere —
+     * the module just stops recording. The web events are exercised by
+     * functional/CoreEventsCest.
+     *
+     * "cron/run" ends with afterAction() of the controller, the method of
+     * Yii that triggers EVENT_AFTER_ACTION with the action: createAction()
+     * also says that the action "run" still exists.
+     */
+    public function testTheRunOfTheCronTakesASample(): void
+    {
+        $cron = new CronController('cron', Yii::$app);
+        $action = $cron->createAction('run');
+        $this->assertNotNull($action, 'CronController has no action "run" any more.');
+        $this->assertSame(0, (int)Sample::find()->count());
+        $cron->afterAction($action, null);
+        $this->assertSame(1, (int)Sample::find()->count(), 'The handler of EVENT_AFTER_ACTION took no sample.');
+    }
+
+    /**
+     * Triggered by a controller of the cron, as "cron/run" does: the other
+     * handlers of the core write to its output. The job pushed by the
+     * handler runs at once in the tests (Instant queue).
+     */
+    public function testTheDailyRunOfTheCronTakesTheSnapshot(): void
+    {
+        $this->assertSame(0, (int)$this->module()->settings->getUncached('lastSnapshotAt'));
+        (new CronController('cron', Yii::$app))->trigger(CronController::EVENT_ON_DAILY_RUN);
+        $this->assertGreaterThan(0, (int)$this->module()->settings->getUncached('lastSnapshotAt'), 'The daily run took no snapshot.');
     }
 
     /**
