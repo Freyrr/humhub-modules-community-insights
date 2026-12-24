@@ -130,7 +130,9 @@ class ExporterTest extends InsightsTestCase
         $this->assertSame([false, false, true], [$this->isOrange($table, 1, 2), $this->isOrange($table, 2, 2), $this->isOrange($table, 3, 2)]);
 
         $this->assertLegend($book->getSheetByName('Notes'), 'There are rebuilt values.');
-        $this->assertLegend($this->book('all', '2026-02-25_2026-03-09', $now)->getSheetByName('Guide'), 'There are rebuilt values.');
+        $all = $this->book('all', '2026-02-25_2026-03-09', $now);
+        $this->assertLegend($all->getSheetByName('Guide'), 'There are rebuilt values.');
+        $this->assertLegend($all->getSheetByName('Notes'), 'There are rebuilt values.');
         // Only recorded days: nothing is orange but the legend.
         $book = $this->book(Report::TAB_CONTENT, '2026-03-06_2026-03-09', $now);
         $this->assertLegend($book->getSheetByName('Notes'), 'There are no rebuilt values.');

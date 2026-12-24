@@ -31,8 +31,8 @@ use yii\helpers\FileHelper;
  *   weekly pattern of the users online, and a sheet of notes. "All tabs"
  *   puts every tab in the same workbook.
  *
- * In Excel the rebuilt values are orange, with a legend in the guide, or in
- * the notes of a file without guide. A CSV file has only the column "Rebuilt".
+ * In Excel the rebuilt values are orange, with a legend in the notes and in
+ * the guide. A CSV file has only the column "Rebuilt".
  *
  * Only aggregated figures are exported, never data of a single user.
  */
@@ -467,9 +467,10 @@ class Exporter
         if ($group !== null) {
             $lines[] = [Yii::t('CommunityInsightsModule.base', 'Group'), $group];
         }
+        // Also in a file with the guide: who looks at the notes finds the colors.
+        $legend = count($lines) + 1;
+        array_push($lines, ...$this->legend());
         if (!$guide) {
-            $legend = count($lines) + 1;
-            array_push($lines, ...$this->legend());
             array_push($lines,
                 [Yii::t('CommunityInsightsModule.base', 'Totals'), Yii::t('CommunityInsightsModule.base', 'Value on the last day of the period.')],
                 [Yii::t('CommunityInsightsModule.base', 'New'), Yii::t('CommunityInsightsModule.base', 'Sum of the days of the period. The current day is counted from the next daily run.')],
@@ -511,9 +512,7 @@ class Exporter
             $this->writeRow($sheet, $i + 1, $line);
         }
         $sheet->getStyle('A1:A' . count($lines))->getFont()->setBold(true);
-        if (isset($legend)) {
-            $this->styleRebuilt($sheet, 'A' . $legend);
-        }
+        $this->styleRebuilt($sheet, 'A' . $legend);
         $this->autoSize($sheet, 2);
 
         return $sheet;

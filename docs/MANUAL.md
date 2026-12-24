@@ -391,8 +391,8 @@ In Excel the single **rebuilt values have an orange background**, in the data
 of the charts and in the tables of content and files (a sum of the period is
 orange when a part of it is rebuilt). The other values were recorded by the
 module, or are read from HumHub at the moment of the export. The legend is in
-the *Guide*, or in the *Notes* of the export of one tab, which also say when
-the history was rebuilt last. **Rebuild the history** changes the orange
+the *Notes* of every export, which also say when the history was rebuilt
+last, and in the *Guide* of the export of all the tabs. **Rebuild the history** changes the orange
 values of the next exports, of one tab and of all of them alike, and never the
 other recorded ones; a file already downloaded does not change.
 
