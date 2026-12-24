@@ -136,6 +136,15 @@ done
 # version of the list: the fixtures of the core load on top of it, the
 # tables of the module are the updated ones.
 if [ "${SUITES:-1}" != 0 ] && [ "$status" = 0 ]; then
+    # The suites test the module alone: without "mail" and "reportcontent",
+    # as in run-humhub-tests.sh (only the copies in the container go).
+    for module in mail reportcontent; do
+        if [ -n "${MODULES_DIR:-}" ] && [ -d "$MODULES_DIR/$module" ]; then
+            quiet yii "$NEW" module/disable "$module" --interactive=0
+            docker exec "$NEW" rm -rf "/opt/humhub/protected/modules/$module"
+        fi
+    done
+    clear_cache "$NEW"
     docker exec "$NEW" sh -c 'cd /opt/humhub/protected/humhub/tests && php ../../vendor/bin/codecept build > /dev/null 2>&1'
     docker exec "$NEW" sh -c "mkdir -p $MODULE/tests/codeception/_output && chmod -R a+rwX $MODULE/tests"
     for suite in unit functional; do
