@@ -12,6 +12,7 @@ use humhub\modules\space\models\Membership;
 use humhub\modules\space\models\Space;
 use humhub\modules\user\components\PermissionManager;
 use Yii;
+use yii\db\Expression;
 use yii\db\Query;
 use yii\helpers\Url;
 
@@ -37,8 +38,30 @@ class SpaceStats
     public const FOLLOW_SILENT = 'silent';
     public const FOLLOW_DECLINING = 'declining';
 
+    /** @var array{0: string, 1: string}|null first and last day read instead of the period (see before()) */
+    private ?array $window = null;
+
     public function __construct(private readonly Series $series)
     {
+    }
+
+    /**
+     * The same figures over as many days just before the period; null when
+     * there is no such period, or the space did not exist for all of it.
+     */
+    private function before(Space $space): ?self
+    {
+        if ($this->series->range === Series::RANGE_ALL || $this->series->from > $this->series->lastEnded) {
+            return null;
+        }
+        $window = $this->series->daysBefore($this->series->lastEnded);
+        if ($space->created_at !== null && substr((string)$space->created_at, 0, 10) > $window[0]) {
+            return null;
+        }
+        $before = clone $this;
+        $before->window = $window;
+
+        return $before;
     }
 
     /**
@@ -162,10 +185,10 @@ class SpaceStats
             ->all();
         $members = $this->members(null, true);
         $newMembers = $this->members(null, false);
-        $content = $this->activity('content', null);
-        $comments = $this->activity('comment', null);
-        $likes = $this->activity('like', null);
-        $authors = $this->authors(null);
+        $content = $this->activity('content');
+        $comments = $this->activity('comment');
+        $likes = $this->activity('like');
+        $authors = $this->authors();
 
         $rows = [];
         foreach ($spaces as $space) {
@@ -267,10 +290,10 @@ class SpaceStats
         $id = (int)$space->id;
         $count = count($this->series->buckets());
         $period = $this->series->label();
-        $content = $this->perPeriod('content', $id);
-        $comments = $this->perPeriod('comment', $id);
-        $likes = $this->perPeriod('like', $id);
-        $authors = $this->authorsPerPeriod($id);
+        $before = $this->before($space);
+        // Per period and day, and with or without the days before.
+        $written = ReadCache::get(['community-insights.space', $id, $this->series->range, $this->series->from, $this->series->lastEnded, $before?->window],
+            fn(): array => $this->contributions($id, $before?->window[0]));
         $newMembers = $this->membersPerPeriod($id, false);
         $members = $this->membersPerPeriod($id, true);
 
@@ -300,10 +323,16 @@ class SpaceStats
         };
         // A period of today only: not counted yet, and not 0.
         $counted = fn(int $value): ?int => $this->series->from <= $this->series->lastEnded ? $value : null;
-        $kpi = static fn(string $label, ?int $value, ?string $hint = null) => ['label' => $label, 'value' => $value, 'hint' => $hint, 'unit' => Metrics::UNIT_COUNT];
+        $kpi = static fn(string $label, ?int $value, ?string $hint = null, ?int $previous = null) => [
+            'label' => $label, 'value' => $value, 'hint' => $hint, 'unit' => Metrics::UNIT_COUNT, 'previous' => $previous];
+        // A figure of the period, with the one of the period before.
+        $flow = static function (string $label, int $total, ?int $previous, string $hint) use ($kpi, $counted): array {
+            return $kpi($label, $counted($total), $previous === null ? $hint
+                : Yii::t('CommunityInsightsModule.base', '{period} ({before} in the previous one)', ['period' => $hint, 'before' => Yii::$app->formatter->asInteger($previous)]), $previous);
+        };
 
         $authorsChart = $chart('space-authors', Yii::t('CommunityInsightsModule.base', 'Participants'), 'column', [
-            $series('authors', Yii::t('CommunityInsightsModule.base', 'Participants'), $authors),
+            $series('authors', Yii::t('CommunityInsightsModule.base', 'Participants'), $written['authors']['periods']),
         ]);
         if ($this->series->step !== Series::STEP_DAY) {
             $authorsChart['note'] = Yii::t('CommunityInsightsModule.base', 'Users who wrote, commented or liked in the period, each counted once.');
@@ -321,11 +350,11 @@ class SpaceStats
             'noData' => $this->series->from <= $this->series->lastEnded && !$this->series->isStarted() ? null : $this->series->noData(),
             'kpis' => [
                 $kpi(Yii::t('CommunityInsightsModule.base', 'Members'), $this->members($id, true)[$id] ?? 0),
-                $kpi(Yii::t('CommunityInsightsModule.base', 'New members'), $counted($this->members($id, false)[$id] ?? 0), $period),
-                $kpi(Metrics::label(Metrics::CONTENT_NEW), $counted($this->activity('content', $id)[$id] ?? 0), $period),
-                $kpi(Metrics::label(Metrics::COMMENTS_NEW), $counted($this->activity('comment', $id)[$id] ?? 0), $period),
-                $kpi(Metrics::label(Metrics::LIKES_NEW), $counted($this->activity('like', $id)[$id] ?? 0), $period),
-                $kpi(Yii::t('CommunityInsightsModule.base', 'Participants'), $counted($this->authors($id)[$id] ?? 0),
+                $flow(Yii::t('CommunityInsightsModule.base', 'New members'), $this->members($id, false)[$id] ?? 0, $before === null ? null : $before->members($id, false)[$id] ?? 0, $period),
+                $flow(Metrics::label(Metrics::CONTENT_NEW), $written['content']['total'], $written['content']['before'], $period),
+                $flow(Metrics::label(Metrics::COMMENTS_NEW), $written['comment']['total'], $written['comment']['before'], $period),
+                $flow(Metrics::label(Metrics::LIKES_NEW), $written['like']['total'], $written['like']['before'], $period),
+                $flow(Yii::t('CommunityInsightsModule.base', 'Participants'), $written['authors']['total'], $written['authors']['before'],
                     Yii::t('CommunityInsightsModule.base', 'Users who wrote, commented or liked in the period')),
             ],
             'charts' => [
@@ -334,9 +363,9 @@ class SpaceStats
                     $series('new-members', Yii::t('CommunityInsightsModule.base', 'New members'), $newMembers),
                 ]),
                 $chart('space-activity', Yii::t('CommunityInsightsModule.base', 'Content, comments and likes'), 'line', [
-                    $series('content', Metrics::label(Metrics::CONTENT_NEW), $content),
-                    $series('comments', Metrics::label(Metrics::COMMENTS_NEW), $comments),
-                    $series('likes', Metrics::label(Metrics::LIKES_NEW), $likes),
+                    $series('content', Metrics::label(Metrics::CONTENT_NEW), $written['content']['periods']),
+                    $series('comments', Metrics::label(Metrics::COMMENTS_NEW), $written['comment']['periods']),
+                    $series('likes', Metrics::label(Metrics::LIKES_NEW), $written['like']['periods']),
                 ]),
                 $authorsChart,
             ],
@@ -372,9 +401,9 @@ class SpaceStats
      *
      * @return array<int, int> space id => n
      */
-    private function activity(string $table, ?int $space): array
+    private function activity(string $table): array
     {
-        $query = $this->base($table, $space)->select(['space' => 's.id', 'n' => 'COUNT(*)'])->groupBy('s.id');
+        $query = $this->base($table)->select(['space' => 's.id', 'n' => 'COUNT(*)'])->groupBy('s.id');
 
         return $this->byId($query);
     }
@@ -384,11 +413,11 @@ class SpaceStats
      *
      * @return array<int, int> space id => n
      */
-    private function authors(?int $space): array
+    private function authors(): array
     {
         $union = null;
         foreach (['content', 'comment', 'like'] as $table) {
-            $one = $this->base($table, $space)->select(['space' => 's.id', 'author' => 'x.created_by']);
+            $one = $this->base($table)->select(['space' => 's.id', 'author' => 'x.created_by']);
             $union = $union === null ? $one : $union->union($one, true);
         }
         $query = (new Query())->select(['space', 'n' => 'COUNT(DISTINCT author)'])->from(['t' => $union])->groupBy('space');
@@ -397,37 +426,61 @@ class SpaceStats
     }
 
     /**
-     * @return array<int, int> value per period of the series
+     * What was written in a space per period of the series, in all and in
+     * the days before it: content, comments, likes, and who did it (each
+     * user once). One query per table, for all of them: the comments and the
+     * likes have no index on their date, and each query reads all the ones
+     * of the space.
+     *
+     * @param string|null $before first day of the days before the period; null without them
+     * @return array<string, array{periods: array<int, int|null>, total: int, before: int|null}> by table, and "authors"
      */
-    private function perPeriod(string $table, int $space): array
+    private function contributions(int $space, ?string $before): array
     {
-        $rows = $this->base($table, $space)
-            ->select(['day' => 'DATE(x.created_at)', 'n' => 'COUNT(*)'])
-            ->groupBy('day')
-            ->all();
-
-        return $this->toPeriods($rows);
-    }
-
-    /**
-     * @return array<int, int> distinct authors per period of the series
-     */
-    private function authorsPerPeriod(int $space): array
-    {
-        $union = null;
+        $index = array_flip($this->series->keys());
+        $empty = ['periods' => $this->toPeriods([]), 'total' => 0, 'before' => $before === null ? null : 0];
+        $figures = [];
+        $who = $whoTotal = $whoBefore = [];
         foreach (['content', 'comment', 'like'] as $table) {
-            $one = $this->base($table, $space)->select(['day' => 'DATE(x.created_at)', 'author' => 'x.created_by'])->distinct();
-            $union = $union === null ? $one : $union->union($one);
-        }
-        $sets = array_fill(0, count($this->series->buckets()), []);
-        foreach ((new Query())->from(['t' => $union])->all() as $row) {
-            $i = $this->bucketOf((string)$row['day']);
-            if ($i !== null) {
-                $sets[$i][(int)$row['author']] = true;
+            $figures[$table] = $empty;
+            $rows = $this->rows($table, $space)
+                ->select([
+                    'period' => new Expression('CASE WHEN x.created_at < :start THEN NULL ELSE ' . $this->series->periodOf('x.created_at')->expression . ' END', [':start' => $this->series->from]),
+                    'author' => 'x.created_by',
+                    'n' => 'COUNT(*)',
+                ])
+                ->andWhere(['>=', 'x.created_at', $before ?? $this->series->from])
+                ->andWhere(['<', 'x.created_at', date('Y-m-d', strtotime($this->series->lastEnded . ' +1 day'))])
+                ->groupBy(['period', 'author']);
+            foreach ($rows->each(2000) as $row) {
+                $n = (int)$row['n'];
+                $author = $row['author'] === null ? null : (int)$row['author'];
+                if ($row['period'] === null) {
+                    $figures[$table]['before'] += $n;
+                    if ($author !== null) {
+                        $whoBefore[$author] = true;
+                    }
+                    continue;
+                }
+                $figures[$table]['total'] += $n;
+                $i = $index[$this->series->periodStart((string)$row['period'])] ?? null;
+                if ($i !== null) {
+                    $figures[$table]['periods'][$i] += $n;
+                }
+                if ($author !== null) {
+                    $whoTotal[$author] = true;
+                    if ($i !== null) {
+                        $who[$i][$author] = true;
+                    }
+                }
             }
         }
+        $figures['authors'] = ['total' => count($whoTotal), 'before' => $before === null ? null : count($whoBefore)] + $empty;
+        foreach ($who as $i => $authors) {
+            $figures['authors']['periods'][$i] = count($authors);
+        }
 
-        return array_map('count', $sets);
+        return $figures;
     }
 
     /**
@@ -469,12 +522,12 @@ class SpaceStats
     }
 
     /**
-     * Published content of a space, or the comments or likes on it, created
+     * Published content of the spaces, or the comments or likes on it, created
      * in the period ("x" is the row counted, "s" the space).
      */
-    private function base(string $table, ?int $space): Query
+    private function base(string $table): Query
     {
-        return $this->inPeriod($this->rows($table, $space), 'x.created_at');
+        return $this->inPeriod($this->rows($table, null), 'x.created_at');
     }
 
     /**
@@ -499,13 +552,16 @@ class SpaceStats
     }
 
     /**
-     * From the first day of the series to the last day ended.
+     * From the first day of the series to the last day ended, or the days
+     * before it.
      */
     private function inPeriod(Query $query, string $column): Query
     {
+        [$from, $to] = $this->window ?? [$this->series->from, $this->series->lastEnded];
+
         return $query
-            ->andWhere(['>=', $column, $this->series->from])
-            ->andWhere(['<', $column, date('Y-m-d', strtotime($this->series->lastEnded . ' +1 day'))]);
+            ->andWhere(['>=', $column, $from])
+            ->andWhere(['<', $column, date('Y-m-d', strtotime($to . ' +1 day'))]);
     }
 
     /**

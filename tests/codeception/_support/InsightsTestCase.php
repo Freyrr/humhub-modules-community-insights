@@ -27,7 +27,7 @@ abstract class InsightsTestCase extends HumHubDbTestCase
     /** Every setting of the module, reset after each test. */
     private const SETTINGS = ['sampleInterval', 'activeMinutes', 'sampleRetentionDays', 'csvDelimiter', 'firstDay', 'lastSampleAt',
         'lastActiveDaysAt', 'lastSnapshotAt', 'lastCompletedDay', 'backfillAt', 'sessionTimeout', 'sessionHandler',
-        'backfillQueuedAt', 'backfillStartedAt', 'backfillFailedAt', 'backfillAgain', 'recordDevices', 'devicesSince'];
+        'backfillQueuedAt', 'backfillStartedAt', 'backfillFailedAt', 'backfillAgain', 'recordDevices', 'devicesSince', 'dayQueued'];
 
     protected function _before()
     {

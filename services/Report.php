@@ -41,6 +41,9 @@ class Report
     /** Of fewer users or content than this no percentage is told: "100%" of one user says nothing. */
     public const MIN_FOR_SHARE = 5;
 
+    /** Days between the active users and who writes, beyond which a share of the two says nothing. */
+    private const MAX_DAYS_APART = 7;
+
     public readonly Series $series;
     private Module $module;
     private ?int $now;
@@ -114,7 +117,7 @@ class Report
             'kpis' => [
                 $this->usersKpi(),
                 $this->activeNowKpi($now),
-                $this->kpi(Metrics::label(Metrics::ACTIVE_MONTH), $s->latest(Metrics::ACTIVE_MONTH), null, Metrics::UNIT_COUNT, Metrics::ACTIVE_MONTH),
+                $this->activeMonthKpi(),
                 $this->kpi(Metrics::label(Metrics::SPACES_TOTAL), $s->latest(Metrics::SPACES_TOTAL), $this->change(Metrics::SPACES_TOTAL)),
                 $this->kpi(Metrics::label(Metrics::CONTENT_TOTAL), $s->latest(Metrics::CONTENT_TOTAL), $this->change(Metrics::CONTENT_TOTAL)),
                 $this->kpi(Metrics::label(Metrics::FILES_SIZE), $s->latest(Metrics::FILES_SIZE), $this->change(Metrics::FILES_SIZE), Metrics::UNIT_BYTES),
@@ -188,7 +191,11 @@ class Report
         $s = $this->series;
         $participation = $this->participation(new People($s));
         $writers = $participation['wrote'];
-        $activeMonth = $s->latest(Metrics::ACTIVE_MONTH);
+        [$activeMonth, $activeDay] = $this->activeMonth();
+        if ($activeDay !== null && $activeDay < date('Y-m-d', strtotime($s->lastEnded . ' -' . self::MAX_DAYS_APART . ' days'))) {
+            // Too old to be compared with who writes now.
+            $activeMonth = $activeDay = null;
+        }
         // Writers are read from the content tables, active users from the
         // sessions: someone who writes without a session (REST API, e-mail)
         // is a writer but not an active user. A share above 100% would only
@@ -223,7 +230,8 @@ class Report
             'kpis' => [
                 ...$participation['kpis'],
                 $this->kpi(Yii::t('CommunityInsightsModule.base', 'Writers among the active'), $ratio,
-                    Yii::t('CommunityInsightsModule.base', 'Share of the monthly active users who write content or comments'), 'percent', Metrics::ACTIVE_MONTH),
+                    Yii::t('CommunityInsightsModule.base', 'Share of the monthly active users who write content or comments')
+                        . ($activeDay === null ? '' : '. ' . $this->notRecordedSince($activeDay)), 'percent', Metrics::ACTIVE_MONTH),
                 $this->kpi(Metrics::label(Metrics::AUTHORS_CONCENTRATION), $s->latest(Metrics::AUTHORS_CONCENTRATION),
                     Yii::t('CommunityInsightsModule.base', 'Share of the last 30 days written by the 10 most active authors'), 'percent'),
                 $this->kpi(Metrics::label(Metrics::SPACES_ACTIVE), $s->latest(Metrics::SPACES_ACTIVE),
@@ -1199,6 +1207,33 @@ class Report
         $accounts = Yii::t('CommunityInsightsModule.base', '{total} accounts with the disabled ones and the ones waiting for approval', ['total' => Yii::$app->formatter->asInteger($total)]);
 
         return $this->kpi(Yii::t('CommunityInsightsModule.base', 'Enabled users'), $enabled, $change === null ? $accounts : $accounts . ': ' . $change);
+    }
+
+    /**
+     * The monthly active users: of the last day, or of the last day that has
+     * them when the cron jobs did not run for enough of the days after it.
+     *
+     * @return array{0: int|null, 1: string|null} the value, and its day when it is not the last one
+     */
+    private function activeMonth(): array
+    {
+        // Not from the last week or month of the charts: its value can be
+        // some days old without saying so.
+        $last = $this->series->lastRecordedValue(Metrics::ACTIVE_MONTH);
+
+        return $last === null ? [null, null] : [$last['value'], $last['day'] < $this->series->lastComplete ? $last['day'] : null];
+    }
+
+    private function activeMonthKpi(): array
+    {
+        [$value, $day] = $this->activeMonth();
+
+        return $this->kpi(Metrics::label(Metrics::ACTIVE_MONTH), $value, $day === null ? null : $this->notRecordedSince($day), Metrics::UNIT_COUNT, Metrics::ACTIVE_MONTH);
+    }
+
+    private function notRecordedSince(string $day): string
+    {
+        return Yii::t('CommunityInsightsModule.base', 'Active users of {date}: on the days after it the cron jobs did not run for long enough to count them.', ['date' => Yii::$app->formatter->asDate($day, 'medium')]);
     }
 
     /**

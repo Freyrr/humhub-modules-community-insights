@@ -106,8 +106,13 @@ tab and the other figures untouched.
 
 ### Daily run
 
-`CronController::EVENT_ON_DAILY_RUN` pushes a `SnapshotJob` to the queue. The
-job:
+A `SnapshotJob` is pushed to the queue twice a day: by the first `cron/run`
+from 00:05 (`Snapshot::queueIfDue()`, called on the event of every minute), so
+that yesterday is there in the morning, and by
+`CronController::EVENT_ON_DAILY_RUN` (18:00 by default), which updates the
+totals of the day and makes up for a night run that failed. The night run is
+queued once per day (setting `dayQueued`), also when it fails or nobody empties
+the queue. The job:
 
 1. writes the totals of today (overwritten at every run of the same day).
    A content type with a value before and none now gets an explicit 0:
@@ -400,7 +405,7 @@ complete install, and are recreated otherwise.
 | `unit/HumHubRegressionTest` | The figures on data created by HumHub itself; every query, page and export without an error, logged ones included |
 | `unit/MigrationTest` | Collation of the "user" table (not the database default), engine, keys |
 | `unit/SamplerTest` | Users online, active users, guests, users active per day, interval |
-| `unit/SnapshotTest` | Totals, what was created per day, active users, users online per day, cleanup |
+| `unit/SnapshotTest` | Totals, what was created per day, active users, users online per day, cleanup, the run after midnight |
 | `unit/DailyStoreTest` | Writing the daily values: measured values win over rebuilt ones |
 | `unit/BackfillTest` | Rebuild of the history, measured values kept, rebuild again, repeated requests, failures |
 | `unit/SeriesTest` | Days, weeks and months, custom periods, totals carried forward, flows, peaks and averages |
@@ -409,7 +414,7 @@ complete install, and are recreated otherwise.
 | `unit/SignalsTest` | The traffic lights of the Overview |
 | `unit/ReportTest` | The figures of the tabs |
 | `unit/InteractionsTest` | Messages, reports, friendships; modules missing, disabled or broken |
-| `unit/SpaceStatsTest` | Activity by space, spaces to follow, private spaces listed only for who can see them (page, cache and export), statistics of a space, permission defaults |
+| `unit/SpaceStatsTest` | Activity by space, spaces to follow, private spaces listed only for who can see them (page, cache and export), statistics of a space with the period before and its export, permission defaults |
 | `unit/DevicesTest` | Device, access, browser and system; consistency of the sums between device, access and their cross table; unknown values, opt-in, cleanup, languages and time zones, errors |
 | `unit/ExporterTest` | Data of every tab, CSV and Excel export, rebuilt values in orange, names of the files |
 | `unit/FileCategoryTest` | Types of files |
@@ -417,7 +422,7 @@ complete install, and are recreated otherwise.
 | `unit/PeopleTest` | Who writes and who only likes, the new users, the groups, the lists of content and who sees them |
 | `unit/ConfigureFormTest` | Defaults, validation and saving of the settings |
 | `functional/AdminAccessCest` | Menu, tabs, settings, export and access rights, also of a user with only *See admin information* |
-| `functional/SpaceAccessCest` | The statistics page of a space and who can open it |
+| `functional/SpaceAccessCest` | The statistics page of a space and its export, and who can open them |
 | `functional/CoreEventsCest` | The three web events of `config.php` through real requests: the entry of the admin menu, the entry of the menu of a space, the device recorded before an action. The two events of the cron are in `HumHubContractTest` |
 
 ### Before a release: the matrix

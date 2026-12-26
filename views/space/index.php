@@ -7,6 +7,7 @@
 use humhub\components\View;
 use humhub\helpers\Html;
 use humhub\modules\communityInsights\assets\InsightsAsset;
+use humhub\modules\communityInsights\services\Exporter;
 use humhub\modules\space\models\Space;
 
 /* @var $this View */
@@ -27,6 +28,18 @@ InsightsAsset::register($this);
         </p>
         <div class="ci-toolbar d-flex flex-wrap align-items-center gap-2 mb-3">
             <?= $this->render('@community-insights/views/admin/_period', ['range' => $range, 'url' => static fn(array $params) => $space->createUrl('/community-insights/space/index', $params)]) ?>
+            <?php if ($data !== null): ?>
+                <div class="dropdown ms-auto">
+                    <button class="btn btn-light btn-sm dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" id="community-insights-export">
+                        <i class="fa fa-download"></i> <?= Yii::t('CommunityInsightsModule.base', 'Export') ?>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="community-insights-export">
+                        <?php foreach ([Exporter::FORMAT_CSV => 'CSV', Exporter::FORMAT_XLSX => 'Excel'] as $format => $label): ?>
+                            <li><?= Html::a($label, $space->createUrl('/community-insights/space/export', ['range' => $range, 'format' => $format]), ['class' => 'dropdown-item', 'data-pjax' => '0']) ?></li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+            <?php endif; ?>
         </div>
         <?php if (!$validDates): ?>
             <div class="alert alert-info"><?= Yii::t('CommunityInsightsModule.base', 'The dates are not valid: the last 30 days are shown.') ?></div>

@@ -62,7 +62,7 @@ members use a phone or a computer?
 - **Periods**: last 30 and 90 days per day, last 12 months per week, since
   the start per month, or the dates you choose.
 - **Export** of every tab to CSV or Excel, or of all tabs to one Excel
-  workbook; console command for scheduled exports.
+  workbook, and of the statistics of a space; console command for scheduled exports.
 - **Charts without third-party libraries**, with tooltips, keyboard
   navigation, a data table next to each chart, colors checked for color
   vision deficiencies, light and dark theme.

@@ -53,6 +53,21 @@ class SpaceAccessCest
         $I->amUser1();
         $I->amOnRoute('/community-insights/space/index', ['cguid' => Space::findOne(3)->guid]);
         $I->seeResponseCodeIs(403);
+        foreach (['csv', 'xlsx'] as $format) {
+            $I->amOnRoute('/community-insights/space/export', ['cguid' => Space::findOne(3)->guid, 'format' => $format]);
+            $I->seeResponseCodeIs(403);
+        }
+    }
+
+    public function testSpaceAdministratorsExportTheStatistics(FunctionalTester $I): void
+    {
+        $I->amUser1();
+        $guid = Space::findOne(4)->guid;
+        $I->amOnRoute('/community-insights/space/index', ['cguid' => $guid, 'range' => '90d']);
+        $I->seeElement('a[href*="community-insights%2Fspace%2Fexport"][href*="range=90d"]');
+        $I->amOnRoute('/community-insights/space/export', ['cguid' => $guid, 'range' => '90d', 'format' => 'csv']);
+        $I->seeResponseCodeIs(200);
+        $I->see('Period start');
     }
 
     public function testTheAdministrationSeesEverySpace(FunctionalTester $I): void

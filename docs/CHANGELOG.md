@@ -1,6 +1,15 @@
 Changelog
 =========
 
+1.0.7 (December 26, 2026)
+-------------------------
+- **The figures of yesterday from the morning**: a day is counted shortly after midnight, and no longer only by the daily cron job of HumHub (18:00 by default), which goes on updating the totals of the day.
+- **Statistics of a space**: the new members, content, comments, likes and participants are compared with the previous period, and the page can be exported to CSV and Excel by who can see it.
+- Statistics of a space: faster on large spaces, the tables of HumHub are read once instead of once per figure and kept for 5 minutes.
+- Fixed: the chart of the participants of a space showed 0 for today, which is not counted yet.
+- Fixed: *Monthly active users* and *Writers among the active* were empty, without a reason, when the cron jobs had not run for most of the last day. They are now the last ones known, with their day.
+- Update from an earlier version: nothing to do.
+
 1.0.6 (December 24, 2026)
 -------------------------
 - Excel export: the **rebuilt values are orange**, one by one, in the data of the charts and in the tables of content and files, with a legend in the *Notes*, and in the *Guide* of the export of all the tabs, that says what they are and whether the file has any. The column *Rebuilt* stays, and is still the only mark of a CSV file.

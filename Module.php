@@ -28,6 +28,7 @@ use yii\helpers\Url;
  * - lastSampleAt: unix time of the last sample
  * - lastActiveDaysAt: unix time the active users were last recorded (every cron run)
  * - lastSnapshotAt: unix time of the last daily snapshot
+ * - dayQueued: last day ended whose run was queued shortly after midnight (see Snapshot::queueIfDue())
  * - backfillAt: unix time the history was last rebuilt
  * - backfillQueuedAt, backfillStartedAt, backfillFailedAt, backfillAgain: state of the rebuild (see Backfill)
  * - devicesSince: first day with devices recorded (see Devices)
@@ -66,7 +67,8 @@ class Module extends \humhub\components\Module
 
     /**
      * Seconds the activity by space, the spaces to follow (Spaces tab) and
-     * the answers to the content (Content tab) are kept in the cache of
+     * the answers to the content (Content tab), and what was written in
+     * a space (its statistics), are kept in the cache of
      * HumHub before they are read again; 0 reads them at every page.
      */
     public int $spaceRankingCacheSeconds = 300;

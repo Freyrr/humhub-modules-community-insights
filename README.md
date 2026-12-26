@@ -50,7 +50,7 @@ day of the platform.
 - **Periods** of 30 and 90 days, 12 months, since the start, or the dates
   you choose.
 - **Export** of a tab to CSV or Excel, or of every tab to one Excel
-  workbook with a guide; console commands for scheduled reports.
+  workbook, and of the statistics of a space with a guide; console commands for scheduled reports.
 - **Privacy**: only aggregated figures are shown and exported, nobody is
   listed by name; the few data per user the counts need (active days,
   devices) are deleted after some weeks.

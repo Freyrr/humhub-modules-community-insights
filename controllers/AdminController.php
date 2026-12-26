@@ -21,7 +21,6 @@ use humhub\modules\communityInsights\services\Signals;
 use Yii;
 use yii\web\BadRequestHttpException;
 use yii\web\ForbiddenHttpException;
-use yii\web\Response;
 
 /**
  * The module page: one tab per area, the settings and the export.
@@ -189,15 +188,7 @@ class AdminController extends Controller
 
             return $this->redirect(['index', 'tab' => $tab === 'all' ? Report::TAB_OVERVIEW : $tab, 'range' => $range]);
         }
-        $response = Yii::$app->response;
-        $response->on(Response::EVENT_AFTER_SEND, static function () use ($file) {
-            @unlink($file['path']);
-        });
 
-        $mimeType = str_ends_with($file['name'], '.csv')
-            ? 'text/csv'
-            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-
-        return $response->sendFile($file['path'], $file['name'], ['mimeType' => $mimeType]);
+        return Exporter::send($file);
     }
 }

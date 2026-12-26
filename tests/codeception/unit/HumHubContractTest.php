@@ -208,6 +208,58 @@ class HumHubContractTest extends InsightsTestCase
     }
 
     /**
+     * A queue that does not work never stops "cron/run", is not asked again
+     * every minute, and the daily cron job counts the day later.
+     */
+    public function testABrokenQueueLeavesTheCronAloneAndTheDailyRunMakesUpForIt(): void
+    {
+        if (date('H:i') < '00:05') {
+            $this->markTestSkipped('Yesterday is counted from 00:05.');
+        }
+        $yesterday = date('Y-m-d', strtotime('yesterday'));
+        $this->module()->settings->set('firstDay', $yesterday);
+        $queue = Yii::$app->get('queue');
+        $broken = new class extends \yii\base\Component {
+            public int $asked = 0;
+
+            public function push($job)
+            {
+                $this->asked++;
+                throw new \RuntimeException('The queue is down.');
+            }
+        };
+        $cron = new CronController('cron', Yii::$app);
+        Yii::$app->set('queue', $broken);
+        try {
+            $cron->afterAction($cron->createAction('run'), null);
+            $cron->afterAction($cron->createAction('run'), null);
+        } finally {
+            Yii::$app->set('queue', $queue);
+        }
+        $this->assertSame(1, $broken->asked);
+        $this->assertSame(1, (int)Sample::find()->count());
+        $this->assertNull($this->module()->settings->getUncached('lastCompletedDay'));
+        $cron->trigger(CronController::EVENT_ON_DAILY_RUN);
+        $this->assertSame($yesterday, $this->module()->settings->getUncached('lastCompletedDay'));
+    }
+
+    /**
+     * The same event has yesterday counted, without the daily cron job (the
+     * job runs at once in the tests).
+     */
+    public function testTheRunOfTheCronCountsYesterday(): void
+    {
+        if (date('H:i') < '00:05') {
+            $this->markTestSkipped('Yesterday is counted from 00:05.');
+        }
+        $yesterday = date('Y-m-d', strtotime('yesterday'));
+        $this->module()->settings->set('firstDay', $yesterday);
+        $cron = new CronController('cron', Yii::$app);
+        $cron->afterAction($cron->createAction('run'), null);
+        $this->assertSame($yesterday, $this->module()->settings->getUncached('lastCompletedDay'));
+    }
+
+    /**
      * Triggered by a controller of the cron, as "cron/run" does: the other
      * handlers of the core write to its output. The job pushed by the
      * handler runs at once in the tests (Instant queue).

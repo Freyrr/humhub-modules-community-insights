@@ -17,6 +17,38 @@ use Yii;
  */
 class ReportTest extends InsightsTestCase
 {
+    public function testTheMonthlyActiveUsersAreTheLastKnownOnesWithTheirDay(): void
+    {
+        $now = strtotime('2026-03-20 12:00:00');
+        $this->module()->settings->set('firstDay', '2026-01-01');
+        $this->module()->settings->set('lastCompletedDay', '2026-03-19');
+        $read = fn(string $tab, string $label, string $range = '30d'): array
+            => array_column((new Report($range, $this->module(), $now))->tab($tab)['kpis'], null, 'label')[$label];
+        $month = Metrics::label(Metrics::ACTIVE_MONTH);
+        $this->assertNull($read(Report::TAB_OVERVIEW, $month)['value'], 'Nothing recorded');
+
+        $this->value('2026-03-15', Metrics::ACTIVE_MONTH, 40);
+        foreach (['30d', '1y', 'all'] as $range) {
+            $kpi = $read(Report::TAB_OVERVIEW, $month, $range);
+            $this->assertSame(40, $kpi['value'], $range);
+            $this->assertStringContainsString('Mar 15, 2026', (string)$kpi['hint'], $range);
+        }
+        $share = $read(Report::TAB_ENGAGEMENT, 'Writers among the active');
+        $this->assertIsInt($share['value']);
+        $this->assertStringContainsString('Mar 15, 2026', $share['hint']);
+
+        // The last day has them: no date.
+        $this->value('2026-03-19', Metrics::ACTIVE_MONTH, 45);
+        $this->assertSame([45, null], array_values(array_intersect_key($read(Report::TAB_OVERVIEW, $month), ['value' => 1, 'hint' => 1])));
+        $this->assertStringNotContainsString('Mar', $read(Report::TAB_ENGAGEMENT, 'Writers among the active')['hint']);
+
+        // Too old for a share with who writes now, but still the last known.
+        DailyValue::deleteAll();
+        $this->value('2026-03-05', Metrics::ACTIVE_MONTH, 40);
+        $this->assertSame(40, $read(Report::TAB_OVERVIEW, $month)['value']);
+        $this->assertNull($read(Report::TAB_ENGAGEMENT, 'Writers among the active')['value']);
+    }
+
     public function testTheTypesShownAreTheLargestAtTheEndOfThePeriod(): void
     {
         $now = strtotime('2026-12-02 12:00:00');

@@ -7,6 +7,7 @@
 namespace humhub\modules\communityInsights\services;
 
 use humhub\modules\communityInsights\Module;
+use humhub\modules\space\models\Space;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
@@ -18,6 +19,8 @@ use PhpOffice\PhpSpreadsheet\Writer\Csv;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Yii;
 use yii\helpers\FileHelper;
+use yii\helpers\Inflector;
+use yii\web\Response;
 
 /**
  * Exports the figures of a tab, or of all tabs, to CSV or Excel, with
@@ -79,11 +82,7 @@ class Exporter
         $groupName = $group === null ? null : People::groups()[$group] ?? null;
         $tabs = $tab === 'all' ? Report::TABS : [in_array($tab, Report::TABS, true) ? $tab : Report::TAB_OVERVIEW];
 
-        $spreadsheet = new Spreadsheet();
-        $spreadsheet->removeSheetByIndex(0);
-        $spreadsheet->getProperties()
-            ->setCreator('HumHub Community Insights')
-            ->setTitle('Community Insights');
+        $spreadsheet = self::newSpreadsheet();
         $labels = Report::tabLabels();
         if ($format === self::FORMAT_XLSX && count($tabs) > 1) {
             // The first sheet, written at the end: it lists the others.
@@ -119,14 +118,90 @@ class Exporter
             }
         }
         if ($format === self::FORMAT_XLSX) {
-            $notes = $this->notesSheet($spreadsheet, $report, isset($guide), in_array(Report::TAB_INTERACTIONS, $tabs, true), in_array(Report::TAB_CONTENT, $tabs, true), $groupName);
+            $notes = $this->notesSheet($spreadsheet, $report->series, isset($guide), in_array(Report::TAB_INTERACTIONS, $tabs, true), in_array(Report::TAB_CONTENT, $tabs, true), $groupName);
             if (isset($guide)) {
                 $this->listSheet('', ExportGuide::NOTES, $notes);
                 $this->writeGuide($guide, $labels);
             }
         }
-        $spreadsheet->setActiveSheetIndex(0);
 
+        return [
+            'path' => $this->write($spreadsheet, $format),
+            'name' => $this->fileName($tab === 'all' ? 'all' : $tabs[0], $group, $report->series->range, $format),
+        ];
+    }
+
+    /**
+     * The statistics of one space: the figures of its page, with the ones of
+     * the period before, and the data of its charts. Read at the moment from
+     * the tables of HumHub, so nothing in it is rebuilt.
+     *
+     * @return array{path: string, name: string} the file and the name to give it
+     */
+    public function exportSpace(Space $space, string $range, string $format, ?int $now = null): array
+    {
+        $format = $format === self::FORMAT_XLSX ? self::FORMAT_XLSX : self::FORMAT_CSV;
+        $series = new Series($range, $now);
+        $data = (new SpaceStats($series))->report($space);
+        $this->generated = $now ?? time();
+        $this->hasRebuilt = false;
+
+        $spreadsheet = self::newSpreadsheet();
+        if ($format === self::FORMAT_XLSX) {
+            $this->tableSheet($spreadsheet, Yii::t('CommunityInsightsModule.base', 'Summary'), [
+                'columns' => [Yii::t('CommunityInsightsModule.base', 'Figure'), Yii::t('CommunityInsightsModule.base', 'Number'), Yii::t('CommunityInsightsModule.base', 'Previous period')],
+                'formats' => ['text', 'count', 'count'],
+                'rows' => array_map(static fn(array $kpi) => [$kpi['label'], $kpi['value'], $kpi['previous']], $data['kpis']),
+            ]);
+        }
+        $this->dataSheet($spreadsheet, Yii::t('CommunityInsightsModule.base', 'Data'), $data['charts'], $format, false, true);
+        if ($format === self::FORMAT_XLSX) {
+            $this->spaceNotesSheet($spreadsheet, $space, $series, $data['charts']);
+        }
+
+        // Letters and digits only: the name of a space can have any sign.
+        $name = trim(substr((string)preg_replace('/[^a-z0-9]+/', '-', strtolower(Inflector::slug((string)$space->name))), 0, 40), '-');
+
+        return [
+            'path' => $this->write($spreadsheet, $format),
+            'name' => $this->fileName('space-' . ($name === '' ? $space->id : $name), null, $series->range, $format),
+        ];
+    }
+
+    /**
+     * Sends an export to the browser, and deletes it once sent.
+     *
+     * @param array{path: string, name: string} $file
+     */
+    public static function send(array $file): Response
+    {
+        $response = Yii::$app->response;
+        $response->on(Response::EVENT_AFTER_SEND, static function () use ($file) {
+            @unlink($file['path']);
+        });
+
+        return $response->sendFile($file['path'], $file['name'], ['mimeType' => str_ends_with($file['name'], '.csv')
+            ? 'text/csv'
+            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
+    }
+
+    private static function newSpreadsheet(): Spreadsheet
+    {
+        $spreadsheet = new Spreadsheet();
+        $spreadsheet->removeSheetByIndex(0);
+        $spreadsheet->getProperties()
+            ->setCreator('HumHub Community Insights')
+            ->setTitle('Community Insights');
+
+        return $spreadsheet;
+    }
+
+    /**
+     * @return string the path of the file written
+     */
+    private function write(Spreadsheet $spreadsheet, string $format): string
+    {
+        $spreadsheet->setActiveSheetIndex(0);
         $dir = $this->tempDir();
         $this->deleteStaleFiles($dir);
         $path = $dir . DIRECTORY_SEPARATOR . self::TEMP_PREFIX . bin2hex(random_bytes(8));
@@ -143,10 +218,7 @@ class Exporter
         }
         $spreadsheet->disconnectWorksheets();
 
-        return [
-            'path' => $path,
-            'name' => $this->fileName($tab === 'all' ? 'all' : $tabs[0], $group, $report->series->range, $format),
-        ];
+        return $path;
     }
 
     /**
@@ -231,8 +303,10 @@ class Exporter
      * One row per period, one column per series of the charts (charts with
      * their own axis, like the last 24 hours, are left out unless they are
      * the only chart).
+     *
+     * @param bool $live read from the tables of HumHub: no column "Rebuilt"
      */
-    private function dataSheet(Spreadsheet $spreadsheet, string $title, array $charts, string $format, bool $times = false): ?Worksheet
+    private function dataSheet(Spreadsheet $spreadsheet, string $title, array $charts, string $format, bool $times = false, bool $live = false): ?Worksheet
     {
         $charts = array_values(array_filter($charts, static fn(array $chart) => !$chart['ownAxis']));
         if ($charts === []) {
@@ -258,7 +332,9 @@ class Exporter
             }
         }
         // Self-explaining headers: a CSV file has no notes.
-        $header[] = Yii::t('CommunityInsightsModule.base', 'Rebuilt (1: from the creation dates kept by HumHub)');
+        if (!$live) {
+            $header[] = Yii::t('CommunityInsightsModule.base', 'Rebuilt (1: from the creation dates kept by HumHub)');
+        }
         $header[] = Yii::t('CommunityInsightsModule.base', 'In progress (1: the period has not ended)');
         $this->writeRow($sheet, 1, $header);
         $this->styleHeader($sheet);
@@ -270,7 +346,9 @@ class Exporter
                 $row[] = $series['values'][$i] ?? null;
                 $rebuilt = $rebuilt || ($series['rebuilt'][$i] ?? false);
             }
-            $row[] = $rebuilt ? 1 : 0;
+            if (!$live) {
+                $row[] = $rebuilt ? 1 : 0;
+            }
             $incomplete = false;
             foreach ($charts as $chart) {
                 $incomplete = $incomplete || $i === ($chart['incomplete'] ?? -1);
@@ -445,20 +523,14 @@ class Exporter
      * The details of the export. What the figures are is left to the guide,
      * when the file has one.
      */
-    private function notesSheet(Spreadsheet $spreadsheet, Report $report, bool $guide, bool $interactions = false, bool $answers = false, ?string $group = null): Worksheet
+    private function notesSheet(Spreadsheet $spreadsheet, Series $series, bool $guide, bool $interactions = false, bool $answers = false, ?string $group = null): Worksheet
     {
         $sheet = $this->addSheet($spreadsheet, Yii::t('CommunityInsightsModule.base', 'Notes'));
-        $series = $report->series;
-        $steps = [
-            Series::STEP_DAY => Yii::t('CommunityInsightsModule.base', 'day'),
-            Series::STEP_WEEK => Yii::t('CommunityInsightsModule.base', 'week (from Monday)'),
-            Series::STEP_MONTH => Yii::t('CommunityInsightsModule.base', 'month'),
-        ];
         $lines = [
             ['Community Insights', Yii::$app->name],
             [Yii::t('CommunityInsightsModule.base', 'Generated'), $this->platformTime($this->generated)],
             [Yii::t('CommunityInsightsModule.base', 'Period'), $series->label() . ' (' . $series->from . ' - ' . $series->to . ')'],
-            [Yii::t('CommunityInsightsModule.base', 'One row per'), $steps[$series->step]],
+            [Yii::t('CommunityInsightsModule.base', 'One row per'), self::steps()[$series->step]],
             [Yii::t('CommunityInsightsModule.base', 'Recording since'), $series->firstMeasuredDay() === null
                 ? Yii::t('CommunityInsightsModule.base', 'nothing recorded yet')
                 : Yii::$app->formatter->asDate($series->firstMeasuredDay(), 'medium') . ' — ' . Yii::t('CommunityInsightsModule.base', 'active and online users, returns after an absence and the cohorts exist only from this day on; the other figures are rebuilt also before')],
@@ -516,6 +588,47 @@ class Exporter
         $this->autoSize($sheet, 2);
 
         return $sheet;
+    }
+
+    private function spaceNotesSheet(Spreadsheet $spreadsheet, Space $space, Series $series, array $charts): void
+    {
+        $sheet = $this->addSheet($spreadsheet, Yii::t('CommunityInsightsModule.base', 'Notes'));
+        $lines = [
+            ['Community Insights', Yii::$app->name],
+            [Yii::t('CommunityInsightsModule.base', 'Generated'), $this->platformTime($this->generated)],
+            [Yii::t('CommunityInsightsModule.base', 'Space'), (string)$space->name],
+            [Yii::t('CommunityInsightsModule.base', 'Period'), $series->label() . ' (' . $series->from . ' - ' . $series->to . ')'],
+            [Yii::t('CommunityInsightsModule.base', 'One row per'), self::steps()[$series->step]],
+            [Yii::t('CommunityInsightsModule.base', 'Time zone'), Yii::t('CommunityInsightsModule.base', 'Days and hours of the platform ({timeZone}).', ['timeZone' => Yii::$app->timeZone])],
+            [Yii::t('CommunityInsightsModule.base', 'Statistics'), Yii::t('CommunityInsightsModule.base', 'Members, content, comments and likes of this space, read from what exists now: deleted content and the members who left are not counted. Only aggregated figures: nobody is listed by name.')],
+            [Yii::t('CommunityInsightsModule.base', 'Previous period'), Yii::t('CommunityInsightsModule.base', 'As many days just before the period, up to yesterday. Empty since the start, or when the space did not exist yet for all of them.')],
+            [Yii::t('CommunityInsightsModule.base', 'In progress'), Yii::t('CommunityInsightsModule.base', '1: the week or month has not ended; its sums, peaks and averages still grow.')],
+        ];
+        foreach ($charts as $chart) {
+            if ($chart['note'] !== null) {
+                $lines[] = [$chart['title'], $chart['note']];
+            }
+        }
+        foreach ($series->notes() as $note) {
+            $lines[] = [Yii::t('CommunityInsightsModule.base', 'Period'), $note];
+        }
+        foreach ($lines as $i => $line) {
+            $this->writeRow($sheet, $i + 1, $line);
+        }
+        $sheet->getStyle('A1:A' . count($lines))->getFont()->setBold(true);
+        $this->autoSize($sheet, 2);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function steps(): array
+    {
+        return [
+            Series::STEP_DAY => Yii::t('CommunityInsightsModule.base', 'day'),
+            Series::STEP_WEEK => Yii::t('CommunityInsightsModule.base', 'week (from Monday)'),
+            Series::STEP_MONTH => Yii::t('CommunityInsightsModule.base', 'month'),
+        ];
     }
 
     private function addSheet(Spreadsheet $spreadsheet, string $title): Worksheet

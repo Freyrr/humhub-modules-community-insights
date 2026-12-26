@@ -10,11 +10,13 @@ use communityInsights\InsightsTestCase;
 use humhub\modules\admin\permissions\SeeAdminInformation;
 use humhub\modules\communityInsights\permissions\ViewSpaceInsights;
 use humhub\modules\communityInsights\services\Exporter;
+use humhub\modules\communityInsights\services\Metrics;
 use humhub\modules\communityInsights\services\Report;
 use humhub\modules\communityInsights\services\Series;
 use humhub\modules\communityInsights\services\SpaceStats;
 use humhub\modules\content\models\Content;
 use humhub\modules\space\models\Space;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Reader\Xlsx;
 use Yii;
 use yii\db\Query;
@@ -73,12 +75,65 @@ class SpaceStatsTest extends InsightsTestCase
         // Authors per day: 2 on the 10th, 1 on the 11th, 1 on the 12th.
         $authors = array_combine($byId['space-authors']['keys'], $byId['space-authors']['series'][0]['values']);
         $this->assertSame([2, 1, 1], [$authors['2026-02-10'], $authors['2026-02-11'], $authors['2026-02-12']]);
+        $this->assertNull($authors['2026-02-20'], 'Today is not counted yet');
         // Members at the end of each day: the one who joined on the 5th is counted from then.
         $total = array_combine($byId['space-members']['keys'], $byId['space-members']['series'][0]['values']);
         $this->assertSame($members - 1, $total['2026-02-04']);
         $this->assertSame($members, $total['2026-02-05']);
         // Today has not ended.
         $this->assertNull($total['2026-02-20']);
+    }
+
+    public function testTheFiguresAreComparedWithTheDaysBefore(): void
+    {
+        $now = strtotime(self::NOW);
+        $space = $this->space('Büro & Co. / 2026', '2025-01-01 10:00:00', []);
+        $container = $space->contentcontainer_id;
+        // The period is 22 January - 20 February, counted to the 19: 29 days, from 24 December before it.
+        $n = 0;
+        foreach (['2026-02-19 23:59:59', '2026-01-22 00:00:00', '2026-01-21 23:59:59', '2025-12-24 00:00:00', '2025-12-25 09:00:00',
+            '2025-12-23 23:59:59', '2026-02-20 01:00:00'] as $at) {
+            Yii::$app->db->createCommand()->insert('content', ['guid' => 'cmp-' . (++$n), 'object_model' => 'x', 'object_id' => 900000 + $n,
+                'visibility' => 1, 'state' => Content::STATE_PUBLISHED, 'created_at' => $at, 'created_by' => 1 + $n % 2, 'contentcontainer_id' => $container])->execute();
+        }
+        $read = static fn(string $range): array => array_column((new SpaceStats(new Series($range, $now)))->report($space)['kpis'], null, 'label');
+        $label = Metrics::label(Metrics::CONTENT_NEW);
+        $kpis = $read('30d');
+        $this->assertSame([2, 3], [$kpis[$label]['value'], $kpis[$label]['previous']]);
+        $this->assertStringContainsString('(3 in the previous one)', $kpis[$label]['hint']);
+        $this->assertSame(2, $kpis['Participants']['previous']);
+        $this->assertNull($kpis['Members']['previous']);
+        // A period since the start has none before; a space younger than the days before neither.
+        $this->assertNull($read('all')[$label]['previous']);
+        $space->updateAttributes(['created_at' => '2026-01-01 10:00:00']);
+        $this->assertNull($read('30d')[$label]['previous']);
+        $this->assertStringNotContainsString('previous', $read('30d')[$label]['hint']);
+
+        // The same in the file.
+        $space->updateAttributes(['created_at' => '2025-01-01 10:00:00']);
+        $file = (new Exporter())->exportSpace($space, '30d', Exporter::FORMAT_XLSX, $now);
+        $book = IOFactory::load($file['path']);
+        unlink($file['path']);
+        $this->assertMatchesRegularExpression('/^community-insights-space-[a-z0-9-]+-30d-2026-02-20_\d\d-\d\d-\d\d\.xlsx$/', $file['name']);
+        $this->assertSame(['Summary', 'Data', 'Notes'], $book->getSheetNames());
+        $rows = array_column($book->getSheetByName('Summary')->toArray(null, true, false), null, 0);
+        $this->assertSame([$label, 2, 3], $rows[$label]);
+        $data = $book->getSheetByName('Data')->toArray(null, true, false);
+        $this->assertCount(31, $data);
+        $column = array_search('Content, comments and likes: ' . $label, $data[0], true);
+        $this->assertNotFalse($column, json_encode($data[0]));
+        $this->assertSame(2, array_sum(array_column(array_slice($data, 1), $column)));
+        $this->assertStringNotContainsString('Rebuilt', json_encode($data[0]));
+        $this->assertStringContainsString($space->name, json_encode($book->getSheetByName('Notes')->toArray(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+        $file = (new Exporter())->exportSpace($space, '30d', Exporter::FORMAT_CSV, $now);
+        $this->assertCount(31, array_filter(explode("\r\n", file_get_contents($file['path']))));
+        unlink($file['path']);
+        // A name without any letter that can be written in one.
+        $space->name = '!!!';
+        $file = (new Exporter())->exportSpace($space, '30d', Exporter::FORMAT_CSV, $now);
+        unlink($file['path']);
+        $this->assertStringStartsWith('community-insights-space-' . $space->id . '-30d-', $file['name']);
     }
 
     public function testTheMembersLineSaysWhatItIsAndMatchesACountPerPeriod(): void

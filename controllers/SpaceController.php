@@ -8,6 +8,7 @@ namespace humhub\modules\communityInsights\controllers;
 
 use humhub\modules\admin\permissions\SeeAdminInformation;
 use humhub\modules\communityInsights\permissions\ViewSpaceInsights;
+use humhub\modules\communityInsights\services\Exporter;
 use humhub\modules\communityInsights\services\Series;
 use humhub\modules\communityInsights\services\SpaceStats;
 use humhub\modules\content\components\ContentContainerController;
@@ -69,5 +70,23 @@ class SpaceController extends ContentContainerController
             'data' => $data,
             'validDates' => Series::isValid($range),
         ]);
+    }
+
+    /**
+     * The figures of the page as a file, for who may see the page (see
+     * beforeAction()).
+     */
+    public function actionExport(string $range = Series::RANGE_30D, string $format = Exporter::FORMAT_CSV)
+    {
+        try {
+            $file = (new Exporter())->exportSpace($this->contentContainer, $range, $format);
+        } catch (\Throwable $e) {
+            Yii::error($e, 'community-insights');
+            $this->view->error(Yii::t('CommunityInsightsModule.base', 'The export failed. The error was logged.'));
+
+            return $this->redirect($this->contentContainer->createUrl('/community-insights/space/index', ['range' => $range]));
+        }
+
+        return Exporter::send($file);
     }
 }

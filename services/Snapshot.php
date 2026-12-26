@@ -6,6 +6,7 @@
 
 namespace humhub\modules\communityInsights\services;
 
+use humhub\modules\communityInsights\jobs\SnapshotJob;
 use humhub\modules\communityInsights\models\ActiveDay;
 use humhub\modules\communityInsights\models\DailyValue;
 use humhub\modules\communityInsights\models\Sample;
@@ -21,6 +22,12 @@ use yii\db\Query;
 class Snapshot
 {
     private const MUTEX = 'community-insights-snapshot';
+
+    /** Setting: the last day ended whose run was queued by queueIfDue(). */
+    public const SETTING_QUEUED = 'dayQueued';
+
+    /** Hour from which the day before is counted: the last requests before midnight are recorded by then. */
+    private const CLOSE_FROM = '00:05';
 
     /** Totals with a creation date => what was created on the day. */
     private const TOTALS = [
@@ -45,6 +52,34 @@ class Snapshot
     public function __construct(?Module $module = null)
     {
         $this->module = $module ?? Yii::$app->getModule('community-insights');
+    }
+
+    /**
+     * Called after every "cron/run" (every minute): queues a run as soon as
+     * a day has ended, instead of waiting for the daily cron job of HumHub
+     * (18:00 by default). Once per day: a run that fails is repeated by the
+     * daily cron job, and the queue does not fill up when nobody empties it.
+     *
+     * @return bool whether a run was queued
+     */
+    public static function queueIfDue(Module $module, ?int $now = null): bool
+    {
+        $now ??= time();
+        $yesterday = date('Y-m-d', strtotime(date('Y-m-d', $now) . ' -1 day'));
+        $settings = $module->settings;
+        if (date('H:i', $now) < self::CLOSE_FROM
+            // Installed today: no day has ended yet.
+            || $module->getFirstDay() > $yesterday
+            || (string)$settings->getUncached('lastCompletedDay') >= $yesterday
+            // Equal, not later: a clock that was ahead for a while must not stop the runs.
+            || (string)$settings->getUncached(self::SETTING_QUEUED) === $yesterday) {
+            return false;
+        }
+        // First the mark: a push that fails is not tried again every minute.
+        $settings->set(self::SETTING_QUEUED, $yesterday);
+        Yii::$app->queue->push(new SnapshotJob());
+
+        return true;
     }
 
     /**

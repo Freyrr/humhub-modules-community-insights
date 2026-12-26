@@ -1,6 +1,6 @@
 {
     "id": "community-insights",
-    "version": "1.0.6",
+    "version": "1.0.7",
     "name": "Community Insights",
     "description": "See how your community grows and how it is used: users online, active users, who writes, content, files and spaces, now and over time. The history is recorded every day and, on installation, rebuilt from the first day of the platform. Administrators get charts, tables and CSV or Excel exports, and every space has its own statistics page. Only aggregated figures are shown: nobody is listed by name.",
     "humhub": {

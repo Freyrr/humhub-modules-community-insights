@@ -582,6 +582,22 @@ class Series
     }
 
     /**
+     * The last value recorded in the period for a metric without dimensions,
+     * and its day: for a tile whose last day has none (cron jobs stopped).
+     *
+     * @return array{day: string, value: int}|null
+     */
+    public function lastRecordedValue(string $metric): ?array
+    {
+        $row = (new Query())->select(['day', 'value'])->from(DailyValue::tableName())
+            ->where(['metric' => $metric, 'dimension' => ''])
+            ->andWhere(['between', 'day', max($this->from, (string)$this->availableFrom($metric)), $this->to])
+            ->orderBy(['day' => SORT_DESC])->limit(1)->one();
+
+        return $row === false ? null : ['day' => (string)$row['day'], 'value' => (int)$row['value']];
+    }
+
+    /**
      * The total of a flow over the whole period; null when none of its days
      * has ended.
      */

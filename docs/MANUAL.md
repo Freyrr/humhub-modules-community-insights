@@ -47,12 +47,17 @@ figures: it is what remains after the deletions, and the days recorded by
 versions before 1.0.4 have the total at the hour of the daily cron job of
 HumHub (18:00 by default) instead of the end of the day.
 
-A day is counted by the daily run after it has ended (18:00 by default).
-Until then yesterday is a gap in the charts and is left out of the tiles,
+A day is counted shortly after midnight, by the first run of the cron jobs
+from 00:05, through the queue of HumHub. If that run fails, the daily cron job
+of HumHub (18:00 by default) counts it. Until then yesterday is a gap in the charts and is left out of the tiles,
 and a note at the top says up to which day the figures are counted. What is
 read from the tables of HumHub when the page opens (*who writes and who only
 likes*, *new users who write*, the Groups tab, the statistics of a space)
 goes up to yesterday at once, so it can be a day ahead of the other figures.
+
+When the cron jobs did not run for most of a day, its active users are
+unknown. *Monthly active users* is then the last value known, with its day
+under it; *Writers among the active* does the same for at most 7 days.
 
 *Enabled users* are the accounts that can sign in; the total under it counts
 also the disabled ones and the ones waiting for approval. *Active now* are
@@ -317,8 +322,10 @@ the owner and the administrators of the space find it under the **gear
 icon**. They are a page of their own, never shown in the stream. They show
 the members now, the new members, the content, comments and likes and the
 participants (who wrote, commented or liked) of the period, with the same periods
-and charts as the module page. They are read at the moment from the
-tables of HumHub: deleted content and the members who left are not
+and charts as the module page, and next to each figure of the period the one
+of as many days just before it. There is no comparison since the start, or
+when the space did not exist yet for all of those days. They are read from the
+tables of HumHub, what was written at most every 5 minutes: deleted content and the members who left are not
 counted. The line of the members is therefore called *Current members, by
 the day they joined*: it is not the history of the members, it counts the
 members of today from the day each one joined, so it never goes down,
@@ -329,6 +336,12 @@ By default the owner and the administrators of the space see them; the
 other roles can be allowed in *Space settings → Security → Permissions*
 (*See the statistics of the space*). Users with the permission *See admin
 information* see them for every space. Only aggregated figures are shown.
+
+**Export** at the top right gives the same figures to who can see the page:
+*CSV* has the data of the charts, one row per period; *Excel* has also a
+*Summary* with the figures and the ones of the previous period, and the
+*Notes*. The file is named after the space
+(`community-insights-space-photo-club-90d-2026-12-26_09-15-07.xlsx`).
 
 ### Activity by space
 
@@ -469,7 +482,8 @@ Set in the configuration of HumHub (`protected/config/common.php`):
 - `deviceDayRetentionDays`: days the devices of each user are kept. The
   tables of the last 30 days need 30; the daily counts are kept anyway.
 - `spaceRankingCacheSeconds`: seconds the activity by space, the spaces
-  to follow (Spaces tab) and the answers to the content (Content tab) are kept in the cache of HumHub (they read
+  to follow (Spaces tab), the answers to the content (Content tab) and what was
+  written in a space (its statistics) are kept in the cache of HumHub (they read
   comments and likes, whose dates have no index in HumHub: on large
   platforms it takes time).
   0 reads it at every page.
@@ -507,7 +521,8 @@ php yii community-insights/export --tab=all --range=1y --format=xlsx --output=/p
 - `status`: since when the module records, interval, last sample, last
   daily run, rebuild of the history, and the users online now.
 - `sample`: takes a sample of the users online now.
-- `snapshot`: runs what the daily cron job runs.
+- `snapshot`: runs what the module runs after midnight and at the daily cron
+  job.
 - `backfill`: rebuilds the history; `--replace=1` deletes the rebuilt
   values first.
 - `export`: `--tab` is a tab or `all`; `--range` is `30d`, `90d`, `1y`,

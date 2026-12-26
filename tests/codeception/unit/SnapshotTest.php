@@ -196,6 +196,52 @@ class SnapshotTest extends InsightsTestCase
         $this->assertGreaterThan(0, (int)$sizes);
     }
 
+    public function testADayIsCountedShortlyAfterMidnightAndOnce(): void
+    {
+        $module = $this->module();
+        $day = static fn(string $time): int => strtotime('2026-02-10 ' . $time);
+        $this->assertFalse(Snapshot::queueIfDue($module, $day('00:30:00')), 'Recording not started');
+        $module->settings->set('firstDay', '2026-02-10');
+        $this->assertFalse(Snapshot::queueIfDue($module, $day('00:30:00')), 'Installed today');
+        $module->settings->set('firstDay', '2026-02-01');
+        $module->settings->set('lastCompletedDay', '2026-02-08');
+        $this->assertFalse(Snapshot::queueIfDue($module, $day('00:04:59')), 'The last requests are not recorded yet');
+        $this->assertTrue(Snapshot::queueIfDue($module, $day('00:05:00')));
+        // The run was queued: not again at every minute, even when it did not count the day.
+        $module->settings->set('lastCompletedDay', '2026-02-08');
+        $this->assertFalse(Snapshot::queueIfDue($module, $day('00:06:00')));
+        // The next day, and after days without cron jobs, at any hour.
+        $this->assertTrue(Snapshot::queueIfDue($module, strtotime('2026-02-11 00:05:00')));
+        $module->settings->set('lastCompletedDay', '2026-02-10');
+        $this->assertTrue(Snapshot::queueIfDue($module, strtotime('2026-02-15 14:20:00')));
+        // A clock that was ahead for a while.
+        $module->settings->set('lastCompletedDay', '2026-02-10');
+        $module->settings->set(Snapshot::SETTING_QUEUED, '2031-01-01');
+        $this->assertTrue(Snapshot::queueIfDue($module, strtotime('2026-02-15 14:21:00')));
+        // Counted already by the daily cron job.
+        $module->settings->set('lastCompletedDay', '2026-02-15');
+        $this->assertFalse(Snapshot::queueIfDue($module, strtotime('2026-02-16 09:00:00')));
+    }
+
+    public function testTheRunOfTheNightAndTheOneOfTheDayAgree(): void
+    {
+        $this->module()->settings->set('firstDay', '2026-02-01');
+        $this->module()->settings->set('lastCompletedDay', '2026-02-08');
+        $this->post('2026-02-09 10:00:00');
+        (new Snapshot($this->module()))->run(strtotime('2026-02-10 00:05:00'));
+        $this->assertSame('2026-02-09', $this->module()->settings->getUncached('lastCompletedDay'));
+        $this->assertSame(1, $this->stored('2026-02-09', Metrics::CONTENT_NEW, Post::class));
+        $total = $this->stored('2026-02-09', Metrics::CONTENT_TOTAL, Post::class);
+        $this->assertSame($total, $this->stored('2026-02-10', Metrics::CONTENT_TOTAL, Post::class));
+
+        // At 18:00 the totals of the day are updated, and yesterday stays.
+        $this->post('2026-02-10 11:00:00');
+        (new Snapshot($this->module()))->run(strtotime('2026-02-10 18:00:00'));
+        $this->assertSame($total, $this->stored('2026-02-09', Metrics::CONTENT_TOTAL, Post::class));
+        $this->assertSame($total + 1, $this->stored('2026-02-10', Metrics::CONTENT_TOTAL, Post::class));
+        $this->assertNull($this->stored('2026-02-10', Metrics::CONTENT_NEW, Post::class));
+    }
+
     public function testRunTwiceOnTheSameDayUpdatesTheTotals(): void
     {
         $now = time();

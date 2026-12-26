@@ -13,6 +13,7 @@ use humhub\modules\communityInsights\controllers\SpaceController;
 use humhub\modules\communityInsights\jobs\SnapshotJob;
 use humhub\modules\communityInsights\services\Devices;
 use humhub\modules\communityInsights\services\Sampler;
+use humhub\modules\communityInsights\services\Snapshot;
 use humhub\modules\space\models\Space;
 use humhub\modules\space\widgets\HeaderControlsMenu;
 use humhub\modules\space\widgets\Menu;
@@ -125,14 +126,21 @@ class Events
 
     /**
      * After every "cron/run" (every minute): takes a sample of the users
-     * online when the interval set in the module has passed.
+     * online when the interval set in the module has passed, and has the day
+     * before counted shortly after midnight.
      */
     public static function onCronAfterAction(ActionEvent $event): void
     {
         try {
             $module = self::getModule();
             if ($module !== null && $event->action !== null && $event->action->id === 'run') {
-                (new Sampler($module))->sampleIfDue();
+                try {
+                    (new Sampler($module))->sampleIfDue();
+                } catch (Throwable $e) {
+                    // The day before is counted anyway.
+                    self::logError($e);
+                }
+                Snapshot::queueIfDue($module);
             }
         } catch (Throwable $e) {
             self::logError($e);
