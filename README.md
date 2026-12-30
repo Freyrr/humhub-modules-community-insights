@@ -49,10 +49,10 @@ day of the platform.
 - **Groups**: the groups of HumHub compared, and the figures of one of them.
 - **Periods** of 30 and 90 days, 12 months, since the start, or the dates
   you choose.
-- **Export** of a tab to CSV or Excel, or of every tab to one Excel
-  workbook, and of the statistics of a space with a guide; console commands for scheduled reports.
-- **Privacy**: only aggregated figures are shown and exported, nobody is
-  listed by name; the few data per user the counts need (active days,
+- **Export** of a tab or of the statistics of a space to CSV or Excel, or of every
+  tab to one Excel workbook with a guide; console commands for scheduled reports.
+- **Privacy**: the figures are aggregated and nobody is listed by name; single
+  posts are listed only to who can open them, and never exported; the few data per user the counts need (active days,
   devices) are deleted after some weeks.
 - **Nothing to install** beyond the module: it uses the cron jobs, the queue
   and the database of HumHub, and draws its own accessible charts (keyboard,

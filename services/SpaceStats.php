@@ -10,6 +10,7 @@ use humhub\modules\admin\permissions\ManageSpaces;
 use humhub\modules\content\models\Content;
 use humhub\modules\space\models\Membership;
 use humhub\modules\space\models\Space;
+use humhub\modules\user\models\User;
 use humhub\modules\user\components\PermissionManager;
 use Yii;
 use yii\db\Expression;
@@ -374,7 +375,16 @@ class SpaceStats
     }
 
     /**
-     * Members (status member) by space: all of them now, or the ones who
+     * The members HumHub shows and counts in a space: not the disabled
+     * accounts nor the ones still to be approved.
+     */
+    private static function enabledUsers(): Query
+    {
+        return (new Query())->select('id')->from('user')->where(['status' => User::STATUS_ENABLED]);
+    }
+
+    /**
+     * Members (status member, enabled account) by space: all of them now, or the ones who
      * joined in the period.
      *
      * @return array<int, int> space id => n
@@ -384,7 +394,7 @@ class SpaceStats
         $query = (new Query())
             ->select(['space' => 'space_id', 'n' => 'COUNT(*)'])
             ->from('space_membership')
-            ->where(['status' => Membership::STATUS_MEMBER])
+            ->where(['status' => Membership::STATUS_MEMBER, 'user_id' => self::enabledUsers()])
             ->groupBy('space_id');
         if ($space !== null) {
             $query->andWhere(['space_id' => $space]);
@@ -494,7 +504,7 @@ class SpaceStats
         $query = (new Query())
             ->select(['day' => 'DATE(created_at)', 'n' => 'COUNT(*)'])
             ->from('space_membership')
-            ->where(['space_id' => $space, 'status' => Membership::STATUS_MEMBER])
+            ->where(['space_id' => $space, 'status' => Membership::STATUS_MEMBER, 'user_id' => self::enabledUsers()])
             ->groupBy('day');
         if (!$total) {
             $this->inPeriod($query, 'created_at');

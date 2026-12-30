@@ -709,7 +709,7 @@ above); a source that is missing has no values, not zeros.
 
 Not recorded every day: read at the moment from the tables of HumHub for
 the period shown, so the table of the module does not grow with the
-number of spaces. Members are the memberships with status *member*;
+number of spaces. Members are the memberships with status *member* of enabled users;
 content is the published content of the space; comments and likes are the
 ones on that content; participants are the users who created content, comments
 or likes in the space in the period, each counted once. Deleted content

@@ -289,6 +289,8 @@ class Engagement
             ->from(['a' => ActiveDay::tableName()])
             ->innerJoin(['u' => 'user'], 'a.user_id = u.id')
             ->where(['between', 'a.day', $first, $day])
+            // The same users as in the sizes: who was deleted in the meantime is in neither.
+            ->andWhere(['!=', 'u.status', User::STATUS_SOFT_DELETED])
             ->groupBy(['cohort'])
             ->all();
         $byActive = array_column($active, 'n', 'cohort');

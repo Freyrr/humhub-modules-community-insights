@@ -134,7 +134,7 @@ return [
     'How much content of each type exists, and how much was created in the period.' => '每种类型的现有内容数量，以及期间内创建的数量。',
     'How much of the content and comments of the last 30 days comes from the 10 users who wrote most. The other column counts the content only.' => '最近 30 天的内容和评论中，由发布最多的 10 位用户所写的比例。另一列仅统计内容。',
     'How the community grows and how it is used, all together: users, active users, users online, content, files and spaces.' => '社区如何增长以及如何被使用，汇总一览：用户、活跃用户、在线用户、内容、文件和空间。',
-    'How the community grows and how it is used. The figures are recorded every day by the module; the users online every {minutes} minutes. Only aggregated figures are shown: nobody is listed by name.' => '社区如何增长以及如何被使用。模块每天记录数据；在线用户每 {minutes} 分钟记录一次。只显示汇总数据：不会列出任何人的姓名。',
+    'How the community grows and how it is used. The figures are recorded every day by the module; the users online every {minutes} minutes. The figures are aggregated and nobody is listed by name; the Content tab also lists single posts, only the ones you can open.' => '社区如何增长以及如何被使用。模块每天记录数据；在线用户每 {minutes} 分钟记录一次。数据均为汇总数据，不会列出任何人的姓名；“内容”选项卡还会列出单个帖子，仅限您可以打开的帖子。',
     'How the figures are recorded' => '数据如何记录',
     'How the users of each kind of device come: with a browser or with the HumHub app. Who used both counts in both.' => '每种设备的用户如何访问：使用浏览器或 HumHub 应用。两者都用过的用户在两边都计入。',
     'HumHub app' => 'HumHub 应用',

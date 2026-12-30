@@ -6,8 +6,9 @@ development environment.
 ## Goals
 
 - History from the first day, without slowing down HumHub.
-- Only aggregated figures: nobody is listed by name, nothing personal is
-  exported.
+- Aggregated figures: nobody is listed by name, nothing personal is
+  exported. The Content tab also lists single posts, only the ones the viewer
+  can open.
 - No changes to HumHub, no third-party libraries, no service to install:
   the module uses the cron jobs, the queue and the database of HumHub.
 - Works with every content type, also of modules installed later.
@@ -420,6 +421,7 @@ complete install, and are recreated otherwise.
 | `unit/FileCategoryTest` | Types of files |
 | `unit/ConsoleCommandsTest` | The console commands |
 | `unit/PeopleTest` | Who writes and who only likes, the new users, the groups, the lists of content and who sees them |
+| `unit/QueriesTest` | Every grouped query without a warning of the database; the figures of users, groups, spaces and answers against a count made row by row |
 | `unit/ConfigureFormTest` | Defaults, validation and saving of the settings |
 | `functional/AdminAccessCest` | Menu, tabs, settings, export and access rights, also of a user with only *See admin information* |
 | `functional/SpaceAccessCest` | The statistics page of a space and its export, and who can open them |

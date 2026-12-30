@@ -1,6 +1,14 @@
 Changelog
 =========
 
+1.0.8 (December 30, 2026)
+-------------------------
+- Fixed: the active users of the Groups tab, of a group or of all the users, were too high per week and per month: a user was counted once for each day with a request instead of once (chart and exports; the values per day and the tiles were right) (reported by HumHub).
+- Fixed: users who are disabled, deleted or not approved yet are no longer in one half of a comparison only: the active users of a group are never more than its members, the share of a cohort still active leaves out the deleted users (from the next daily run), and the members of a space are the ones HumHub shows, without the disabled accounts.
+- Tests: every grouped query is run while reading the warnings of the database, and its figures are compared with a count made row by row.
+- The introduction of the page says that the Content tab lists single posts, only the ones the viewer can open (suggested by HumHub).
+- Update from an earlier version: nothing to do. The corrections apply to the past too, except the cohorts already recorded.
+
 1.0.7 (December 26, 2026)
 -------------------------
 - **The figures of yesterday from the morning**: a day is counted shortly after midnight, and no longer only by the daily cron job of HumHub (18:00 by default), which goes on updating the totals of the day.

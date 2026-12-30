@@ -45,7 +45,7 @@ $tabUrl = static fn(string $one) => $one === AdminController::TAB_SETTINGS
     </div>
     <div class="panel-body">
         <p class="text-body-secondary">
-            <?= Yii::t('CommunityInsightsModule.base', 'How the community grows and how it is used. The figures are recorded every day by the module; the users online every {minutes} minutes. Only aggregated figures are shown: nobody is listed by name.', [
+            <?= Yii::t('CommunityInsightsModule.base', 'How the community grows and how it is used. The figures are recorded every day by the module; the users online every {minutes} minutes. The figures are aggregated and nobody is listed by name; the Content tab also lists single posts, only the ones you can open.', [
                 'minutes' => $module->getSampleInterval(),
             ]) ?>
         </p>

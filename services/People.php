@@ -86,7 +86,7 @@ class People
         return ReadCache::get(['community-insights.groups', $this->series->range, $this->series->from, $this->series->lastEnded, $names], function () use ($names, $read, $keptDays): array {
             $members = $read((new Query())->from(['u' => 'user'])->where(['u.status' => User::STATUS_ENABLED]), 'u.id', 'COUNT(*)');
             $active = $this->lastDaysFrom() < $this->activeFrom($keptDays) ? null
-                : $read((new Query())->from(['x' => ActiveDay::tableName()])->where(['between', 'x.day', $this->lastDaysFrom(), $this->series->lastEnded]), 'x.user_id', 'COUNT(DISTINCT x.user_id)');
+                : $read($this->activeDays($this->lastDaysFrom()), 'x.user_id', 'COUNT(DISTINCT x.user_id)');
             $created = fn(string $table) => $this->createdQuery($table, $this->series->from, $this->series->lastEnded);
             $authors = $created('content')->select(['user' => 'x.created_by'])->union($created('comment')->select(['user' => 'x.created_by']));
             $writers = $read((new Query())->from(['t' => $authors]), 't.user', 'COUNT(*)');
@@ -165,7 +165,7 @@ class People
             $periods = [];
             $sums = [];
             foreach ($counts as $kind => $query) {
-                $rows = $query->select(['day' => $this->series->periodOf('u.created_at'), 'n' => 'COUNT(*)'])->groupBy('day')->all();
+                $rows = $query->select(['period' => $this->series->periodOf('u.created_at'), 'n' => 'COUNT(*)'])->groupBy('period')->all();
                 $byPeriod = $this->byPeriod($rows);
                 $sums[$kind] = array_sum($byPeriod);
                 $periods[$kind] = array_map(static fn(array $bucket) => $bucket['end'] <= $last ? $byPeriod[$bucket['start']] ?? 0 : null, $buckets);
@@ -209,7 +209,7 @@ class People
     public function createdPerPeriod(string $table): array
     {
         $rows = $this->createdQuery($table, $this->series->from, $this->series->lastEnded)
-            ->select(['day' => $this->series->periodOf('x.created_at'), 'n' => 'COUNT(*)'])->groupBy('day')->all();
+            ->select(['period' => $this->series->periodOf('x.created_at'), 'n' => 'COUNT(*)'])->groupBy('period')->all();
         $byPeriod = $this->byPeriod($rows);
 
         return array_map(fn(array $bucket) => $bucket['start'] <= $this->series->lastEnded ? $byPeriod[$bucket['start']] ?? 0 : null, $this->series->buckets());
@@ -225,9 +225,9 @@ class People
     public function active(int $keptDays): array
     {
         $first = $this->activeFrom($keptDays);
-        $query = (new Query())->from(['x' => ActiveDay::tableName()])->where(['between', 'x.day', $this->series->from, $this->series->lastEnded]);
+        $query = $this->activeDays($this->series->from);
         $rows = $this->only($query, 'x.user_id')
-            ->select(['day' => $this->series->periodOf('x.day'), 'n' => 'COUNT(DISTINCT x.user_id)'])->groupBy('day')->all();
+            ->select(['period' => $this->series->periodOf('x.day'), 'n' => 'COUNT(DISTINCT x.user_id)'])->groupBy('period')->all();
         $byPeriod = $this->byPeriod($rows);
         $periods = array_map(fn(array $bucket) => $bucket['start'] <= $this->series->lastEnded && $bucket['start'] >= $first
             ? $byPeriod[$bucket['start']] ?? 0 : null, $this->series->buckets());
@@ -236,10 +236,23 @@ class People
         if ($from < $first) {
             return ['periods' => $periods, 'month' => null, 'day' => null];
         }
-        $query = (new Query())->from(['x' => ActiveDay::tableName()])->where(['between', 'x.day', $from, $this->series->lastEnded]);
+        $query = $this->activeDays($from);
         $row = $this->only($query, 'x.user_id')->select(['users' => 'COUNT(DISTINCT x.user_id)', 'n' => 'COUNT(*)'])->one();
 
         return ['periods' => $periods, 'month' => (int)$row['users'], 'day' => (int)$row['n'] / 30];
+    }
+
+    /**
+     * The active days of the users enabled now, the ones users() counts:
+     * the active users are never more than the members.
+     */
+    private function activeDays(string $from): Query
+    {
+        return (new Query())
+            ->from(['x' => ActiveDay::tableName()])
+            ->innerJoin(['u' => 'user'], 'u.id = x.user_id')
+            ->where(['between', 'x.day', $from, $this->series->lastEnded])
+            ->andWhere(['u.status' => User::STATUS_ENABLED]);
     }
 
     /**
@@ -273,13 +286,13 @@ class People
         foreach ($tables as $table) {
             $query = $this->createdQuery($table, $from, $this->series->lastEnded)
                 ->andWhere(['IS NOT', 'x.created_by', null])
-                ->select(['day' => $perPeriod ? $this->series->periodOf('x.created_at') : new Expression("''"), 'user' => 'x.created_by'])
+                ->select(['period' => $perPeriod ? $this->series->periodOf('x.created_at') : new Expression("''"), 'user' => 'x.created_by'])
                 ->distinct();
             // A union without ALL: each user once per period.
             $users = $users === null ? $query : $users->union($query);
         }
 
-        return $this->byPeriod((new Query())->select(['day', 'n' => 'COUNT(*)'])->from(['t' => $users])->groupBy('day')->all());
+        return $this->byPeriod((new Query())->select(['period', 'n' => 'COUNT(*)'])->from(['t' => $users])->groupBy('period')->all());
     }
 
     private function createdQuery(string $table, string $from, string $to): Query
@@ -299,14 +312,18 @@ class People
     }
 
     /**
-     * @param array<int, array{day: string, n: int|string}> $rows
+     * The queries call the period "period", never "day": GROUP BY takes the
+     * column of a table before an alias of the same name, and the table of the
+     * active users has a column "day".
+     *
+     * @param array<int, array{period: string, n: int|string}> $rows
      * @return array<string, int> first day of the period of the series => sum
      */
     private function byPeriod(array $rows): array
     {
         $values = [];
         foreach ($rows as $row) {
-            $start = $row['day'] === '' ? '' : $this->series->periodStart((string)$row['day']);
+            $start = $row['period'] === '' ? '' : $this->series->periodStart((string)$row['period']);
             $values[$start] = ($values[$start] ?? 0) + (int)$row['n'];
         }
 

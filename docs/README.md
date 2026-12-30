@@ -66,8 +66,8 @@ members use a phone or a computer?
 - **Charts without third-party libraries**, with tooltips, keyboard
   navigation, a data table next to each chart, colors checked for color
   vision deficiencies, light and dark theme.
-- **Privacy by design**: only aggregated figures are shown and exported;
-  nobody is listed by name. The per-user rows needed to count without
+- **Privacy by design**: the figures are aggregated and nobody is listed by
+  name; single posts are listed only to who can open them, and never exported. The per-user rows needed to count without
   counting anybody twice (active days, devices) are deleted after some
   weeks; no IP address and no user agent is stored.
 - **Access for community managers**: the figures need the permission

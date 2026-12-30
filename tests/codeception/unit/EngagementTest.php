@@ -130,6 +130,20 @@ class EngagementTest extends InsightsTestCase
         }
     }
 
+    public function testADeletedUserIsNotAmongTheActiveOnesOfACohort(): void
+    {
+        $db = Yii::$app->db;
+        $db->createCommand()->update('user', ['created_at' => '2029-01-01 00:00:00', 'status' => User::STATUS_ENABLED])->execute();
+        $db->createCommand()->update('user', ['created_at' => '2030-01-02 00:00:00'], ['id' => [2, 3, 4]])->execute();
+        foreach ([2, 3] as $user) {
+            $this->activeDay($user, '2030-01-20');
+        }
+        $this->assertSame(['size' => 3, 'active' => 67], (new Engagement())->cohorts('2030-01-31')['2030-01']);
+
+        $db->createCommand()->update('user', ['status' => User::STATUS_SOFT_DELETED], ['id' => 3])->execute();
+        $this->assertSame(['size' => 2, 'active' => 50], (new Engagement())->cohorts('2030-01-31')['2030-01']);
+    }
+
     private function post(string $createdAt, int $userId): Post
     {
         $user = User::findOne(['id' => $userId]);

@@ -116,6 +116,7 @@ class PeopleTest extends InsightsTestCase
         // 30 days before, for the comparison.
         $this->content('2026-01-05 10:00:00', 1);
         $this->module()->settings->set('firstDay', '2025-12-01');
+        Yii::$app->db->createCommand()->update('user', ['status' => User::STATUS_ENABLED], ['id' => 6])->execute();
         foreach ([1, 2, 6] as $user) {
             Yii::$app->db->createCommand()->insert(ActiveDay::tableName(), ['day' => '2026-02-18', 'user_id' => $user])->execute();
         }
@@ -146,6 +147,39 @@ class PeopleTest extends InsightsTestCase
         $this->assertStringContainsString('groups-' . $group, $file['name']);
         $this->assertStringContainsString('"Group","Readers"', json_encode($book->getSheetByName('Notes')->toArray()));
         $this->assertNotNull($book->getSheetByName('Groups compared'));
+    }
+
+    public function testAnActiveUserIsCountedOncePerWeekAndMonth(): void
+    {
+        $group = $this->group('Readers', [1, 2, 3, 4, 5]);
+        $this->module()->settings->set('firstDay', '2025-12-01');
+        // Enabled, not in the group.
+        Yii::$app->db->createCommand()->update('user', ['status' => User::STATUS_ENABLED], ['id' => 6])->execute();
+        // Five days of the week of the 9: user 1. One day: user 2, and 6 who is not in the group.
+        foreach ([[1, 9], [1, 10], [1, 11], [1, 12], [1, 13], [2, 11], [6, 11], [1, 17]] as [$user, $day]) {
+            Yii::$app->db->createCommand()->insert(ActiveDay::tableName(), ['day' => sprintf('2026-02-%02d', $day), 'user_id' => $user])->execute();
+        }
+        $this->value('2025-12-17', Metrics::USERS_TOTAL, 1);
+        $read = fn(string $range, ?int $of): array
+            => array_combine(($s = $this->series($range))->keys(), (new People($s, $of))->active(400)['periods']);
+
+        foreach ([[$group, 2], [null, 3]] as [$of, $users]) {
+            $weeks = $read('1y', $of);
+            $this->assertSame([$users, 1], [$weeks['2026-02-09'], $weeks['2026-02-16']]);
+            $this->assertSame($users, $read('all', $of)['2026-02-01']);
+            $days = $read('30d', $of);
+            $this->assertSame([1, $users, 0], [$days['2026-02-09'], $days['2026-02-11'], $days['2026-02-14']]);
+            // A custom period that starts within the week.
+            $this->assertSame($users, $read('2025-10-08_2026-02-19', $of)['2026-02-09']);
+        }
+
+        // The same in the chart and in the export of the tab.
+        $file = (new Exporter($this->module()))->export(Report::TAB_GROUPS, '1y', Exporter::FORMAT_CSV, strtotime(self::NOW), false, $group);
+        $lines = array_map(static fn(string $line) => str_getcsv($line, ',', '"', ''), file($file['path'], FILE_IGNORE_NEW_LINES));
+        unlink($file['path']);
+        $column = array_filter($lines[0], static fn(string $name) => stripos($name, 'active') !== false);
+        $this->assertCount(1, $column, json_encode($lines[0]));
+        $this->assertSame('2', array_column($lines, array_key_first($column), 0)['2026-02-09']);
     }
 
     public function testTheUsersWithoutTheAccountsThatCannotSignIn(): void
